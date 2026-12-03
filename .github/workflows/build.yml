@@ -144,6 +144,19 @@ jobs:
               dpkg-query -W openssh-pq'
             echo "::endgroup::"
           done
+          for image in rockylinux:9 rockylinux:10 almalinux:9 almalinux:10; do
+            echo "::group::$image"
+            docker run --rm -v "$PWD/deploy:/deploy:ro" "$image" sh -ec '
+              sh /deploy/install.sh release | tee /tmp/install.out
+              grep -q "^ok   openssh-pq 10\\..* is installed$" /tmp/install.out
+              ssh-pq -V
+              ssh-keygen-pq -q -t mldsa44-ed25519 -N "" -f /tmp/key
+              ssh-pq -Q kex | grep -Fx mlkem768x25519-sha256
+              dnf -y -q remove openssh-pq >/dev/null
+              cat /deploy/install.sh | sh -s -- release
+              rpm -q openssh-pq'
+            echo "::endgroup::"
+          done
 
   # One name for branch protection to require, whatever the matrix holds.
   all-builds:

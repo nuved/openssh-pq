@@ -46,8 +46,8 @@ sudo apt install openssh-pq
 Any Ubuntu or Debian release above, from the [releases page](https://github.com/nuved/openssh-pq/releases). Launchpad builds for Ubuntu only, so this is the way for Debian 12 and 13. Take the `.deb` for your release and architecture and check it against the signed `SHA256SUMS`:
 
 ```bash
-base=https://github.com/nuved/openssh-pq/releases/download/v10.6p2-4
-deb=openssh-pq_10.6p2-4.ubuntu24.04.1_amd64.deb    # or ubuntu22.04, ubuntu26.04, ubuntu26.10, deb12, deb13; amd64 or arm64
+base=https://github.com/nuved/openssh-pq/releases/download/v10.6p2-5
+deb=openssh-pq_10.6p2-5.ubuntu24.04.1_amd64.deb    # or ubuntu22.04, ubuntu26.04, ubuntu26.10, deb12, deb13; amd64 or arm64
 curl -fLO "$base/$deb" -O "$base/SHA256SUMS" -O "$base/SHA256SUMS.asc"
 gpg --keyserver keyserver.ubuntu.com --recv-keys 0ABD115F2E14E02A3C92AC956FC392034035C167
 gpg --verify SHA256SUMS.asc SHA256SUMS && sha256sum --ignore-missing -c SHA256SUMS
@@ -249,7 +249,7 @@ tools/vm/vm.sh test trixie         # Debian 13
 tools/vm/vm.sh test rocky9         # Rocky Linux 9, SELinux enforcing (also rocky10, alma9, alma10)
 ```
 
-What has passed, each release in a fresh VM with its own sshd on port 22, 65 checks per run (3 December 2026):
+What has passed, each release in a fresh VM with its own sshd on port 22. A run of the tests as they are now is 90 checks on Ubuntu and Debian and 93 on Rocky Linux and AlmaLinux, where SELinux is enforcing and three more checks look at it:
 
 <img src="docs/img/test-run.svg" alt="Excerpt of a test run on Ubuntu 24.04: the stock release cannot make an ML-DSA key; with openssh-pq, logins use ML-KEM, sftp and scp carry files unchanged, the switch moves port 22 and back, and /etc/ssh stays byte for byte the same; 70 checks passed" width="880">
 
@@ -263,8 +263,14 @@ The picture is drawn from the log of a real run by `tools/readme-images/test-run
 | Ubuntu 26.10 | passed | not run |
 | Debian 12 | passed | passed |
 | Debian 13 | passed | passed |
+| Rocky Linux 9 | passed | not run |
+| Rocky Linux 10 | passed | not run |
+| AlmaLinux 9 | passed | not run |
+| AlmaLinux 10 | passed | not run |
 
-CI builds every release on both architectures in a container and runs `tests/integration.sh`. A container has no systemd, so the switch itself is proven by the VM runs in the table; the amd64 ones are from 3 December 2026.
+The Rocky Linux and AlmaLinux rows, Ubuntu 24.04 and Debian 12 on arm64 are runs of 10.6p2-5 on 4 December 2026. The other rows are from 3 December 2026 with earlier 10.6p2 packages, before `ssh-pq-switch` learned the Red Hat family.
+
+CI builds every release on both architectures in a container, the RPMs in the Rocky Linux and AlmaLinux images, and runs `tests/integration.sh`. A container has no systemd and no SELinux, so the switch itself is proven by the VM runs in the table.
 
 ## Who signs what
 
@@ -298,7 +304,7 @@ The packaging key stays on the maintainer's machine; no copy of it sits in GitHu
 
 `deploy/` holds the install in the forms people roll servers out with. All of them only install: port 22 stays with the distribution's sshd and `sshd-pq` answers on port 4422.
 
-`install.sh` runs in CI in all six releases. The Ansible and Puppet recipes install from the PPA, so they're for Ubuntu and haven't run against it yet (its first builds are still queued); so far they've passed syntax checks only. `switch.yml` below has run for real.
+`install.sh` runs in CI in the six Ubuntu and Debian releases and in the Rocky Linux and AlmaLinux 9 and 10 images. The Ansible and Puppet recipes install from the PPA, so they're for Ubuntu and haven't run against it yet (its first builds are still queued); so far they've passed syntax checks only. `switch.yml` below has run for real.
 
 | You use | Take | How |
 |---|---|---|
