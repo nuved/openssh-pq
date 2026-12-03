@@ -10,8 +10,9 @@
 # run by a person who can test the new login (see the README).
 set -eu
 
-VERSION=10.6p2-1
-REVISION=1
+# Named apart from what /etc/os-release sets (VERSION, ID and others).
+PQ_VERSION=10.6p2-1
+PQ_REVISION=1
 # The packaging key that signs SHA256SUMS in the release.
 KEY=0ABD115F2E14E02A3C92AC956FC392034035C167
 RELEASES=https://github.com/nuved/openssh-pq/releases/download
@@ -32,9 +33,9 @@ from_release() {
     apt_get install -y -q gnupg
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
-    deb=openssh-pq_$VERSION.$target.${REVISION}_$arch.deb
+    deb=openssh-pq_$PQ_VERSION.$target.${PQ_REVISION}_$arch.deb
     for file in "$deb" SHA256SUMS SHA256SUMS.asc; do
-        curl -fsSL -o "$work/$file" "$RELEASES/v$VERSION/$file"
+        curl -fsSL -o "$work/$file" "$RELEASES/v$PQ_VERSION/$file"
     done
     # Whatever the keyserver answers, only a signature by the key pinned
     # above is accepted.
@@ -82,7 +83,7 @@ main() {
     fi
     case "$source" in
         ppa) echo "install.sh: installing from ppa:novid/openssh-pq"; from_ppa ;;
-        release) echo "install.sh: installing from the GitHub release v$VERSION"; from_release ;;
+        release) echo "install.sh: installing from the GitHub release v$PQ_VERSION"; from_release ;;
         *) die "usage: install.sh [ppa|release]" ;;
     esac
 
