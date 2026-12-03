@@ -5,6 +5,9 @@ set -u
 PREFIX=/opt/openssh-pq
 ETC=/etc/ssh-pq
 GEN=$ETC/generated
+# A copy of the distribution's settings files without the keywords OpenSSH
+# 10.6 does not know; made only where they have such keywords.
+MIRROR=$GEN/native
 STATE_DIR=/var/lib/openssh-pq
 STATE=$STATE_DIR/state
 # Touched by sshd-pq.service before every start and reload.
@@ -89,15 +92,29 @@ server_state() {
     printf '%s\n' "${s:-side}"
 }
 
+# The unit of the distribution's sshd: ssh.service on Debian and Ubuntu,
+# sshd.service on the Red Hat family. Debian knows the second name as an
+# alias of the first, so the first is asked for first.
+native_service() {
+    have_systemd || return 0
+    for unit in ssh.service sshd.service; do
+        if systemctl cat "$unit" >/dev/null 2>&1; then
+            printf '%s\n' "$unit"
+            return 0
+        fi
+    done
+}
+
 # The distribution's sshd units that exist here, the socket first: stopping
 # the service while its socket still listens would only start it again.
 native_units() {
-    have_systemd || return 0
-    for unit in ssh.socket ssh.service; do
-        if systemctl cat "$unit" >/dev/null 2>&1; then
-            printf '%s\n' "$unit"
-        fi
-    done
+    service=$(native_service)
+    [ -n "$service" ] || return 0
+    socket=${service%.service}.socket
+    if systemctl cat "$socket" >/dev/null 2>&1; then
+        printf '%s\n' "$socket"
+    fi
+    printf '%s\n' "$service"
 }
 
 # Atomic write of stdin to $1, mode 0644.
@@ -172,12 +189,120 @@ write_strict() {
 }
 
 write_policy_native() {
+    # $1: the file to include, $NATIVE_CONFIG or its copy under $MIRROR
     {
         echo "# Written by ssh-pq-switch refresh; do not edit."
         echo "# sshd-pq follows the distribution's sshd: same logins, users, keys, PAM."
         [ -r /etc/pam.d/sshd ] && echo "PAMServiceName sshd"
-        echo "Include $NATIVE_CONFIG"
+        echo "Include $1"
     } | write_file "$GEN/90-policy.conf"
+}
+
+# Copy $NATIVE_CONFIG and every file it includes to $MIRROR, each under its
+# own path, with the Include lines pointing at the copies. File names with
+# spaces are not followed.
+mirror_native() {
+    rm -rf "$MIRROR"
+    (umask 077 && mkdir -p "$MIRROR") || return 1
+    todo=$NATIVE_CONFIG
+    seen=
+    while [ -n "$todo" ]; do
+        # shellcheck disable=SC2086
+        set -- $todo
+        file=$1
+        shift
+        todo=$*
+        case " $seen " in *" $file "*) continue ;; esac
+        seen="$seen $file"
+        [ -f "$file" ] && [ -r "$file" ] || continue
+        (umask 077 && mkdir -p "$MIRROR${file%/*}") || return 1
+        (umask 077 && awk -v mirror="$MIRROR" '
+            tolower($1) == "include" {
+                indent = $0
+                sub(/[^ \t].*$/, "", indent)
+                line = indent "Include"
+                for (i = 2; i <= NF; i++) {
+                    path = $i
+                    gsub(/"/, "", path)
+                    if (path !~ /^\//) path = "/etc/ssh/" path
+                    line = line " " mirror path
+                }
+                print line
+                next
+            }
+            { print }' "$file" > "$MIRROR$file") || return 1
+        # Unquoted on purpose: the patterns of an Include line expand here.
+        # shellcheck disable=SC2013,SC2046
+        for match in $(awk 'tolower($1) == "include" {
+                for (i = 2; i <= NF; i++) {
+                    path = $i
+                    gsub(/"/, "", path)
+                    if (path !~ /^\//) path = "/etc/ssh/" path
+                    print path
+                }
+            }' "$file"); do
+            todo="$todo $match"
+        done
+    done
+}
+
+# Comment out, in the copies, every line "sshd -t" calls a bad configuration
+# option, until it finds none. Returns 0 when the configuration then passes;
+# the keywords left out are in $left_out.
+filter_mirror() {
+    left_out=
+    tries=0
+    while [ "$tries" -lt 40 ]; do
+        tries=$((tries + 1))
+        if error=$("$SSHD" -t -f "$CONFIG" 2>&1); then
+            return 0
+        fi
+        bad=$(printf '%s\n' "$error" |
+            sed -n "s|^\($MIRROR/[^:]*\): line \([0-9][0-9]*\): Bad configuration option: \(.*\)\$|\1 \2 \3|p")
+        [ -n "$bad" ] || return 1
+        while read -r file line word; do
+            sed -i "${line}s/^/# OpenSSH 10.6 does not know this keyword: /" "$file" || return 1
+            case " $left_out " in *" $word "*) ;; *) left_out="${left_out:+$left_out }$word" ;; esac
+        done <<LINES
+$bad
+LINES
+    done
+    return 1
+}
+
+# Where the settings name their own algorithms (an administrator's line, or
+# Red Hat's crypto policy), they name none of the post-quantum ones, and the
+# first value read wins. Then the post-quantum ones go in front of that list.
+write_algorithms() {
+    rm -f "$GEN/30-algorithms.conf"
+    effective=$("$SSHD" -T -f "$CONFIG" 2>/dev/null) || return 0
+    mldsa=$("$PREFIX/bin/ssh" -Q key | grep mldsa | paste -sd, -)
+    lines=
+    kex=$(printf '%s\n' "$effective" | awk 'tolower($1) == "kexalgorithms" { print $2; exit }')
+    case ",$kex," in
+        ,, | *,mlkem768x25519-sha256,*) ;;
+        *)
+            rest=$(printf '%s\n' "$kex" | tr ',' '\n' | grep -v -e '^mlkem' -e '^sntrup' | paste -sd, -)
+            lines="KexAlgorithms $PQ_KEX${rest:+,$rest}"
+            ;;
+    esac
+    for keyword in HostKeyAlgorithms PubkeyAcceptedAlgorithms; do
+        list=$(printf '%s\n' "$effective" |
+            awk -v k="$keyword" 'tolower($1) == tolower(k) { print $2; exit }')
+        case ",$list," in
+            ,, | *,ssh-mldsa44-ed25519,*) ;;
+            *) lines="${lines:+$lines
+}$keyword $mldsa,$list" ;;
+        esac
+    done
+    [ -n "$lines" ] || return 0
+    {
+        echo "# Written by ssh-pq-switch refresh; do not edit."
+        echo "# The settings sshd-pq follows name their own algorithms, without the"
+        echo "# post-quantum ones. The first value read wins, so these lines put the"
+        echo "# post-quantum ones in front of that list."
+        printf '%s\n' "$lines"
+    } | write_file "$GEN/30-algorithms.conf"
 }
 
 write_policy_standalone() {
@@ -206,24 +331,36 @@ refresh() {
     fi
     write_host_keys ""
     write_strict
+    rm -f "$GEN/30-algorithms.conf"
 
     policy=standalone
+    left_out=
     if [ -r "$NATIVE_CONFIG" ]; then
-        write_policy_native
+        write_policy_native "$NATIVE_CONFIG"
         if error=$("$SSHD" -t -f "$CONFIG" 2>&1); then
             policy=native
+            rm -rf "$MIRROR"
+        elif printf '%s\n' "$error" | grep -q 'Bad configuration option' &&
+            mirror_native && write_policy_native "$MIRROR$NATIVE_CONFIG" && filter_mirror; then
+            # Keywords of the distribution's own sshd: sshd-pq reads the
+            # settings without them.
+            policy=native
         else
+            rm -rf "$MIRROR"
+            left_out=
             warn "OpenSSH 10.6 does not accept $NATIVE_CONFIG as it is:"
             printf '%s\n' "$error" | sed 's/^/    /' >&2
             warn "sshd-pq falls back to its own rules (public keys only) until that is fixed"
         fi
     fi
+    state_set left_out "$left_out"
     if [ "$policy" = native ]; then
         # A HostKey line in /etc/ssh/sshd_config reaches sshd-pq through the
         # Include; list no key twice.
         twice=$("$SSHD" -T -f "$CONFIG" 2>/dev/null |
             awk 'tolower($1) == "hostkey" { print $2 }' | sort | uniq -d | paste -sd' ' -)
         [ -n "$twice" ] && write_host_keys "$twice"
+        write_algorithms
     else
         write_policy_standalone
     fi
@@ -247,14 +384,15 @@ reload_server() {
 # The distribution's sshd reads its settings again, if it runs and accepts
 # them. A stopped one reads them when it next starts.
 reload_native() {
-    have_systemd || return 0
-    systemctl is-active --quiet ssh.service || return 0
+    service=$(native_service)
+    [ -n "$service" ] || return 0
+    systemctl is-active --quiet "$service" || return 0
     if ! error=$("$NATIVE_SSHD" -t 2>&1); then
         warn "the distribution's sshd does not accept its settings and was not reloaded:"
         printf '%s\n' "$error" | sed 's/^/    /' >&2
         return 1
     fi
-    systemctl reload ssh.service || { warn "could not reload ssh.service"; return 1; }
+    systemctl reload "$service" || { warn "could not reload $service"; return 1; }
     say "The distribution's sshd read its settings again."
 }
 
@@ -263,7 +401,8 @@ reload_native() {
 # or removed from a directory shows as the directory.
 changed_settings() {
     [ -e "$CONFIG_READ" ] || return 0
-    for path in "$NATIVE_CONFIG" /etc/ssh/sshd_config.d "$CONFIG" "$ETC/sshd_config.d"; do
+    for path in "$NATIVE_CONFIG" /etc/ssh/sshd_config.d /etc/crypto-policies/back-ends \
+        "$CONFIG" "$ETC/sshd_config.d"; do
         [ -e "$path" ] || continue
         find "$path" -maxdepth 1 \( -type f -o -type d \) -newer "$CONFIG_READ" 2>/dev/null
     done | sort -u
@@ -353,7 +492,9 @@ cmd_on() {
     if [ -r "$NATIVE_CONFIG" ] && [ "$(state_get policy)" != native ] && [ "$force" -eq 0 ]; then
         die "sshd-pq cannot follow $NATIVE_CONFIG (see above), so logins would not behave as they do now. Fix that, or pass --force to switch with public keys only."
     fi
-    if [ -x "$NATIVE_SSHD" ] && "$NATIVE_SSHD" -T 2>/dev/null | grep -qix 'gssapiauthentication yes'; then
+    # A build with Kerberos lists the setting in "sshd -T"; one without does not.
+    if [ -x "$NATIVE_SSHD" ] && "$NATIVE_SSHD" -T 2>/dev/null | grep -qix 'gssapiauthentication yes' &&
+        ! "$SSHD" -T -f "$CONFIG" 2>/dev/null | grep -qi '^gssapiauthentication '; then
         if [ "$force" -eq 0 ]; then
             die "the distribution's sshd accepts Kerberos (GSSAPIAuthentication yes) and this build has no Kerberos. Pass --force if nobody logs in that way."
         fi
@@ -531,6 +672,8 @@ cmd_status() {
     native=
     if command -v dpkg-query >/dev/null 2>&1; then
         native=$(dpkg-query -W -f='${Version}' openssh-server 2>/dev/null)
+    elif command -v rpm >/dev/null 2>&1; then
+        native=$(rpm -q --qf '%{VERSION}-%{RELEASE}' openssh-server 2>/dev/null) || native=
     fi
     say "distro sshd: ${native:-not installed}"
 
@@ -562,7 +705,13 @@ cmd_status() {
         say "service:     sshd-pq.service is $(systemctl is-active "$UNIT" 2>/dev/null)"
     fi
     case "$(state_get policy)" in
-        native) say "logins:      as in $NATIVE_CONFIG" ;;
+        native)
+            say "logins:      as in $NATIVE_CONFIG"
+            left_out=$(state_get left_out)
+            if [ -n "$left_out" ]; then
+                say "             without the keywords OpenSSH 10.6 does not know: $left_out"
+            fi
+            ;;
         *) say "logins:      own rules, public keys only" ;;
     esac
     changed=$(changed_settings | paste -sd' ' -)
@@ -601,7 +750,8 @@ case "$command" in
         # A mistake in the settings must not cost sshd-pq its rules: where the
         # distribution's sshd runs, it judges them first and nothing is touched
         # if it says no. (Stopped, it cannot: "sshd -t" wants its /run/sshd.)
-        if have_systemd && systemctl is-active --quiet ssh.service; then
+        service=$(native_service)
+        if [ -n "$service" ] && systemctl is-active --quiet "$service"; then
             if ! error=$("$NATIVE_SSHD" -t 2>&1); then
                 warn "the distribution's sshd does not accept the settings; nothing was reloaded:"
                 printf '%s\n' "$error" | sed 's/^/    /' >&2
