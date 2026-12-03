@@ -60,8 +60,24 @@ image_source() {
             base=https://cloud.debian.org/images/cloud/$series/latest
             echo "debian $base/debian-$number-genericcloud-$arch.qcow2 $base/SHA512SUMS 512"
             ;;
-        *) die "series: jammy, noble, resolute, stonking, bookworm or trixie" ;;
+        rocky9 | rocky10)
+            number=${series#rocky}
+            base=https://dl.rockylinux.org/pub/rocky/$number/images/$(rpm_arch "$arch")
+            name=Rocky-$number-GenericCloud-Base.latest.$(rpm_arch "$arch").qcow2
+            echo "rocky $base/$name $base/$name.CHECKSUM 256"
+            ;;
+        alma9 | alma10)
+            number=${series#alma}
+            base=https://repo.almalinux.org/almalinux/$number/cloud/$(rpm_arch "$arch")/images
+            echo "almalinux $base/AlmaLinux-$number-GenericCloud-latest.$(rpm_arch "$arch").qcow2 $base/CHECKSUM 256"
+            ;;
+        *) die "series: jammy, noble, resolute, stonking, bookworm, trixie, rocky9, rocky10, alma9 or alma10" ;;
     esac
+}
+
+# What the RPM world calls our two architectures.
+rpm_arch() {
+    case "$1" in arm64) echo aarch64 ;; amd64) echo x86_64 ;; esac
 }
 
 running() {
@@ -79,7 +95,7 @@ fetch_image() {
     name=${url##*/}
     say "Downloading $name"
     curl -fSL --retry 3 -o "$image.part" "$url"
-    want=$(curl -fsSL "$sums" | awk -v f="$name" '$2 == f || $2 == "*" f { print $1 }')
+    want=$(curl -fsSL "$sums" | awk -v f="$name" '$2 == f || $2 == "*" f { print $1 } $1 == "SHA256" && $2 == "(" f ")" { print $4 }')
     have=$(shasum -a "$algorithm" "$image.part" | cut -d' ' -f1)
     [ -n "$want" ] && [ "$want" = "$have" ] || die "checksum mismatch for $name"
     mv "$image.part" "$image"
