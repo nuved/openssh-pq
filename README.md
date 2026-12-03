@@ -11,6 +11,8 @@ What the releases have on their own, measured in fresh cloud images in December 
 | Ubuntu 22.04 | 8.9p1 | no | there, but the client prefers curve25519 | unknown key type |
 | Ubuntu 24.04 | 9.6p1 | no | yes, preferred | unknown key type |
 | Ubuntu 26.04 | 10.2p1 | yes, preferred | yes | unknown key type |
+| Debian 12 | 9.2p1 | no | yes, preferred | unknown key type |
+| Debian 13 | 10.0p2 | yes, preferred | yes | unknown key type |
 | any of them with openssh-pq | 10.6p2 | yes, preferred | yes | works |
 
 ## Install
@@ -57,7 +59,7 @@ Going back is one command at any time, and removing the package does it for you 
 sudo ssh-pq-switch off
 ```
 
-Clients notice nothing except better cryptography: same port, same host keys, same passwords and keys. Which key exchange a client ends up with is the client's choice among what both sides have. Measured against `sshd-pq`: the stock client of 26.04 negotiates ML-KEM, the one of 24.04 sntrup761, and the one of 22.04 classical curve25519, because that's what it asks for first.
+Clients notice nothing except better cryptography: same port, same host keys, same passwords and keys. Which key exchange a client ends up with is the client's choice among what both sides have. Measured against `sshd-pq`: the stock clients of Ubuntu 26.04 and Debian 13 negotiate ML-KEM, those of Ubuntu 24.04 and Debian 12 sntrup761, and the one of Ubuntu 22.04 classical curve25519, because that's what it asks for first.
 
 ## Post-quantum keys
 
@@ -85,7 +87,7 @@ sudo ssh-pq-switch strict full   # that, and only ML-DSA hybrid host and user ke
 sudo ssh-pq-switch strict off
 ```
 
-`strict kex` still lets in the stock clients of all three Ubuntu releases; the one of 22.04 (OpenSSH 8.9) then uses sntrup761. `strict full` needs a 10.6 client and an ML-DSA key in `authorized_keys`; it is refused while the user running it has none there.
+`strict kex` still lets in the stock clients of all five releases; the one of Ubuntu 22.04 (OpenSSH 8.9) then uses sntrup761. `strict full` needs a 10.6 client and an ML-DSA key in `authorized_keys`; it is refused while the user running it has none there.
 
 ## What is at risk, and what this changes
 
@@ -139,16 +141,17 @@ tools/vm/vm.sh test jammy amd64    # 22.04, emulated on an Apple Silicon Mac
 tools/vm/vm.sh test trixie         # Debian 13
 ```
 
-What has passed so far, each release in a fresh VM with its own sshd on port 22, 65 checks per run (3 December 2026):
+What has passed, each release in a fresh VM with its own sshd on port 22, 65 checks per run (3 December 2026):
 
-| Release | arm64 | amd64 |
+| Release | arm64 VM, all tests | amd64 |
 | --- | --- | --- |
 | Ubuntu 22.04 | passed | build and login tests in CI |
 | Ubuntu 24.04 | passed | build and login tests in CI |
 | Ubuntu 26.04 | passed | build and login tests in CI |
-| Debian 12, 13 | build and login tests in CI | build and login tests in CI |
+| Debian 12 | passed | build and login tests in CI |
+| Debian 13 | passed | build and login tests in CI |
 
-CI builds every release on both architectures in a container and runs `tests/integration.sh`; a container has no systemd, so the switch itself is only proven where the table says "passed".
+CI builds every release on both architectures in a container and runs `tests/integration.sh`. A container has no systemd, so on amd64 the switch itself is proven only once a row says so.
 
 ## Who signs what
 
