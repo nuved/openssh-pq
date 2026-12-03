@@ -17,20 +17,24 @@ What the releases have on their own, measured in fresh cloud images in December 
 
 ## Install
 
-> Status on 3 December 2026: the first packages are uploaded to the PPA and are waiting in Launchpad's build queue, so the `apt` commands below start working once Launchpad has built them. The Debian packages aren't on the releases page yet. This note goes away when both are there.
+> Status on 3 December 2026: the PPA's first builds are still in Launchpad's build queue. Until they're published there, use the releases page (the second way below), which has every package now.
 
-Ubuntu 22.04, 24.04 and 26.04, amd64 and arm64, from the PPA:
+Ubuntu 22.04, 24.04 and 26.04, amd64 and arm64, from the PPA, which also brings later versions through `apt upgrade`:
 
 ```bash
 sudo add-apt-repository ppa:novid/openssh-pq
 sudo apt install openssh-pq
 ```
 
-Debian 12 and 13: Launchpad builds for Ubuntu only, so take the `.deb` for your release from the [releases page](https://github.com/nuved/openssh-pq/releases) and check it against the signed `SHA256SUMS` there:
+Any of the five releases, from the [releases page](https://github.com/nuved/openssh-pq/releases). Launchpad builds for Ubuntu only, so this is the way for Debian 12 and 13. Take the `.deb` for your release and architecture and check it against the signed `SHA256SUMS`:
 
 ```bash
+base=https://github.com/nuved/openssh-pq/releases/download/v10.6p2-1
+deb=openssh-pq_10.6p2-1.ubuntu24.04.1_amd64.deb    # or ubuntu22.04, ubuntu26.04, deb12, deb13; amd64 or arm64
+curl -fLO "$base/$deb" -O "$base/SHA256SUMS" -O "$base/SHA256SUMS.asc"
+gpg --keyserver keyserver.ubuntu.com --recv-keys 0ABD115F2E14E02A3C92AC956FC392034035C167
 gpg --verify SHA256SUMS.asc SHA256SUMS && sha256sum --ignore-missing -c SHA256SUMS
-sudo apt install ./openssh-pq_10.6p2-1.deb13.1_amd64.deb
+sudo apt install "./$deb"
 ```
 
 Nothing changes on port 22. A second server, `sshd-pq`, starts on port 4422 with the same logins as your normal one: it reads `/etc/ssh/sshd_config`, uses the same PAM rules and `authorized_keys`, and presents the host keys the machine is already known by, plus a new ML-DSA one. Try it from another machine:
@@ -186,6 +190,8 @@ The packaging key stays on the maintainer's machine; no copy of it sits in GitHu
 ## Installing on many servers
 
 `deploy/` holds the same two commands in the forms people roll servers out with. All of them only install: port 22 stays with the distribution's sshd and `sshd-pq` answers on port 4422. They're for Ubuntu, since that's what the PPA serves.
+
+They haven't run against the published PPA yet (its first builds are still queued); so far they've passed syntax checks only. `switch.yml` below has run for real.
 
 | You use | Take | How |
 |---|---|---|
