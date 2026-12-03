@@ -1,0 +1,21 @@
+# Client defaults for ssh-pq, scp-pq, sftp-pq and the other -pq tools.
+#
+# OpenSSH 10.6 already prefers the hybrid post-quantum key exchange
+# (mlkem768x25519-sha256, then sntrup761x25519-sha512), falls back to the
+# classical ones for older servers and says so when it does. Nothing here
+# narrows that: these tools reach every server the distribution's ssh
+# reaches. To refuse anything but a post-quantum key exchange for a host:
+#
+#     Host bastion.example.org
+#         KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512
+#
+# ~/.ssh/config is read first, as always.
+
+Include /etc/ssh-pq/ssh_config.d/*.conf
+Include /etc/ssh/ssh_config.d/*.conf
+
+Host *
+    # Hosts the administrator already vouched for system-wide stay known.
+    GlobalKnownHostsFile /etc/ssh/ssh_known_hosts /etc/ssh/ssh_known_hosts2 /etc/ssh-pq/ssh_known_hosts
+    SendEnv LANG LC_* COLORTERM NO_COLOR
+    HashKnownHosts yes

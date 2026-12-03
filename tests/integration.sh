@@ -1,0 +1,231 @@
+#!/bin/bash
+# integration.sh: install the package in a disposable machine or container and prove the algorithms, the logins and the strict and client switches.
+#
+# Run as root, never on a machine you care about: it installs the package,
+# creates an account and changes the sshd-pq configuration.
+#
+#   tests/integration.sh path/to/openssh-pq_VERSION_ARCH.deb
+set -euo pipefail
+
+[ "$(id -u)" -eq 0 ] || { echo "Run as root in a disposable environment." >&2; exit 1; }
+[ "$#" -eq 1 ] || { echo "Usage: $0 path/to/openssh-pq_ARCH.deb" >&2; exit 2; }
+if dpkg-query -W -f='${Status}' openssh-pq 2>/dev/null | grep -q 'ok installed'; then
+    echo "openssh-pq is already installed; use a clean test environment." >&2
+    exit 1
+fi
+PACKAGE=$(realpath "$1")
+[ -f "$PACKAGE" ] || { echo "Package not found: $PACKAGE" >&2; exit 1; }
+
+TEST_USER=pqtest-int
+PORT=4422
+WORK=$(mktemp -d)
+DAEMON_PID=
+CREATED_POLICY=0
+SYSTEMD=0
+[ -d /run/systemd/system ] && SYSTEMD=1
+
+step() { printf '\n== %s\n' "$*"; }
+fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+
+cleanup() {
+    status=$?
+    trap - EXIT
+    set +e
+    [ -n "$DAEMON_PID" ] && kill "$DAEMON_PID" 2>/dev/null
+    ssh-pq-switch strict off >/dev/null 2>&1
+    ssh-pq-switch client off >/dev/null 2>&1
+    userdel --remove "$TEST_USER" >/dev/null 2>&1
+    [ "$CREATED_POLICY" -eq 1 ] && rm -f /usr/sbin/policy-rc.d
+    rm -rf "$WORK"
+    exit "$status"
+}
+trap cleanup EXIT
+
+# Without systemd (a container) keep the package from starting services and
+# run the daemon by hand.
+if [ "$SYSTEMD" -eq 0 ] && [ ! -e /usr/sbin/policy-rc.d ]; then
+    printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
+    chmod 0755 /usr/sbin/policy-rc.d
+    CREATED_POLICY=1
+fi
+export DEBIAN_FRONTEND=noninteractive
+
+start_daemon() {
+    [ "$SYSTEMD" -eq 1 ] && return 0
+    /usr/sbin/sshd-pq -D -e -f /etc/ssh-pq/sshd_config -p "$PORT" \
+        -o "PidFile=$WORK/sshd.pid" >> "$WORK/sshd.log" 2>&1 &
+    DAEMON_PID=$!
+}
+# ssh-pq-switch reloads the service under systemd; by hand, restart ours.
+apply_config() {
+    if [ "$SYSTEMD" -eq 0 ]; then
+        kill "$DAEMON_PID" 2>/dev/null || true
+        wait "$DAEMON_PID" 2>/dev/null || true
+        start_daemon
+    fi
+    wait_port
+}
+wait_port() {
+    for _ in $(seq 1 40); do
+        if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then return 0; fi
+        sleep 0.5
+    done
+    [ -f "$WORK/sshd.log" ] && cat "$WORK/sshd.log" >&2
+    fail "nothing listens on port $PORT"
+}
+
+# login <client> <key> [ssh options...] : run "echo ok" as the test user and
+# leave the client's debug log in $WORK/log.
+login() {
+    client=$1 key=$2
+    shift 2
+    "$client" -vv -p "$PORT" -i "$key" \
+        -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 \
+        -o StrictHostKeyChecking=no -o "UserKnownHostsFile=$WORK/known_hosts.$RANDOM" \
+        "$@" "$TEST_USER@127.0.0.1" 'echo ok' > "$WORK/out" 2> "$WORK/log"
+}
+# ssh ends its debug lines with a carriage return.
+negotiated() { awk -F"kex: $1: " 'NF > 1 { sub(/\r$/, "", $2); print $2; exit }' "$WORK/log"; }
+kex_of() { negotiated algorithm; }
+hostkey_of() { negotiated 'host key algorithm'; }
+expect_login() {
+    what=$1
+    shift
+    if ! login "$@"; then
+        tail -n 25 "$WORK/log" >&2
+        fail "$what: login failed"
+    fi
+    grep -Fxq ok "$WORK/out" || fail "$what: no output"
+    printf 'ok   %-58s kex=%s hostkey=%s\n' "$what" "$(kex_of)" "$(hostkey_of)"
+}
+expect_refused() {
+    what=$1
+    shift
+    if login "$@"; then
+        fail "$what: login succeeded and should not have"
+    fi
+    printf 'ok   %-58s refused\n' "$what"
+}
+
+step "Install, then upgrade over a lower version of the same package"
+VERSION=$(dpkg-deb -f "$PACKAGE" Version)
+dpkg-deb -R "$PACKAGE" "$WORK/base"
+sed -i "s/^Version: .*/Version: ${VERSION}~ci0/" "$WORK/base/DEBIAN/control"
+dpkg-deb -b "$WORK/base" "$WORK/base.deb" >/dev/null
+apt-get install -y "$WORK/base.deb" >/dev/null
+HOST_KEY=/etc/ssh-pq/ssh_host_mldsa44_ed25519_key
+before=$(sha256sum "$HOST_KEY")
+apt-get install -y "$PACKAGE" >/dev/null
+[ "$(dpkg-query -W -f='${Version}' openssh-pq)" = "$VERSION" ] || fail "upgrade did not land"
+[ "$before" = "$(sha256sum "$HOST_KEY")" ] || fail "the host key changed on upgrade"
+[ "$(stat -c '%a' "$HOST_KEY")" = 600 ] || fail "host key mode"
+echo "ok   installed $VERSION, host key kept across the upgrade"
+
+step "What the build offers"
+ssh-pq -V 2>&1
+ssh-pq -Q kex | grep -Fx mlkem768x25519-sha256
+ssh-pq -Q kex | grep -Fx sntrup761x25519-sha512
+ssh-pq -Q key | grep -Fx ssh-mldsa44-ed25519
+/usr/sbin/sshd-pq -t -f /etc/ssh-pq/sshd_config
+# Keywords in lowercase, whichever way this sshd prints them.
+/usr/sbin/sshd-pq -T -f /etc/ssh-pq/sshd_config -p "$PORT" |
+    awk '{ $1 = tolower($1); print }' > "$WORK/server.conf"
+grep -E '^kexalgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,' "$WORK/server.conf" ||
+    fail "post-quantum key exchange is not the server's first choice"
+grep -Fx "hostkey $HOST_KEY" "$WORK/server.conf"
+if [ -s /etc/ssh/ssh_host_ed25519_key ]; then
+    grep -Fx 'hostkey /etc/ssh/ssh_host_ed25519_key' "$WORK/server.conf" ||
+        fail "the machine's existing host key is not offered"
+    [ "$(grep -c '^hostkey /etc/ssh/ssh_host_ed25519_key$' "$WORK/server.conf")" -eq 1 ] ||
+        fail "a host key is listed twice"
+fi
+status=$(ssh-pq-switch status)
+printf '%s\n' "$status"
+if [ -r /etc/ssh/sshd_config ]; then
+    case "$status" in
+        *'as in /etc/ssh/sshd_config'*) ;;
+        *) fail "sshd-pq does not follow /etc/ssh/sshd_config" ;;
+    esac
+fi
+UNIT=/usr/lib/systemd/system/sshd-pq.service
+[ -f "$UNIT" ] || UNIT=/lib/systemd/system/sshd-pq.service
+[ -f "$UNIT" ] || fail "no systemd unit"
+if [ "$SYSTEMD" -eq 1 ]; then
+    systemctl is-active --quiet sshd-pq || fail "sshd-pq.service is not running after install"
+fi
+
+step "Accounts and keys"
+useradd --create-home --shell /bin/sh "$TEST_USER"
+HOME_DIR=$(getent passwd "$TEST_USER" | cut -d: -f6)
+# A key as an existing user has it: made by the distribution's own tool
+# where there is one.
+DISTRO_SSH=
+if [ -x /usr/bin/ssh ] && [ -x /usr/bin/ssh-keygen ]; then
+    DISTRO_SSH=/usr/bin/ssh
+    /usr/bin/ssh-keygen -q -t ed25519 -N '' -f "$WORK/id_ed25519"
+    echo "distribution client: $(/usr/bin/ssh -V 2>&1)"
+else
+    ssh-keygen-pq -q -t ed25519 -N '' -f "$WORK/id_ed25519"
+fi
+ssh-keygen-pq -q -t mldsa44-ed25519 -N '' -f "$WORK/id_mldsa"
+install -d -o "$TEST_USER" -g "$TEST_USER" -m 0700 "$HOME_DIR/.ssh"
+cat "$WORK/id_ed25519.pub" "$WORK/id_mldsa.pub" > "$HOME_DIR/.ssh/authorized_keys"
+chown "$TEST_USER:$TEST_USER" "$HOME_DIR/.ssh/authorized_keys"
+chmod 0600 "$HOME_DIR/.ssh/authorized_keys"
+start_daemon
+wait_port
+
+step "Default mode: post-quantum where the client can, nobody shut out"
+expect_login "new client, ML-DSA key" ssh-pq "$WORK/id_mldsa"
+[ "$(kex_of)" = mlkem768x25519-sha256 ] || fail "new client did not get ML-KEM"
+expect_login "new client, existing Ed25519 key" ssh-pq "$WORK/id_ed25519"
+[ "$(kex_of)" = mlkem768x25519-sha256 ] || fail "new client did not get ML-KEM"
+expect_login "new client told to use a classical key exchange" ssh-pq "$WORK/id_ed25519" \
+    -o KexAlgorithms=curve25519-sha256
+if [ -n "$DISTRO_SSH" ]; then
+    expect_login "distribution client, existing Ed25519 key" "$DISTRO_SSH" "$WORK/id_ed25519"
+fi
+
+step "strict kex: only post-quantum key exchange"
+ssh-pq-switch strict kex
+apply_config
+expect_login "new client" ssh-pq "$WORK/id_ed25519"
+expect_refused "classical key exchange" ssh-pq "$WORK/id_ed25519" -o KexAlgorithms=curve25519-sha256
+if [ -n "$DISTRO_SSH" ]; then
+    distro_kex=$("$DISTRO_SSH" -Q kex)
+    if [[ "$distro_kex" == *sntrup761x25519* ]]; then
+        expect_login "distribution client (it has sntrup761)" "$DISTRO_SSH" "$WORK/id_ed25519"
+        case "$(kex_of)" in mlkem* | sntrup*) ;; *) fail "not a post-quantum key exchange: $(kex_of)" ;; esac
+    else
+        expect_refused "distribution client without a post-quantum key exchange" "$DISTRO_SSH" "$WORK/id_ed25519"
+    fi
+fi
+
+step "strict full: ML-DSA hybrid keys only"
+if SUDO_USER=$TEST_USER ssh-pq-switch strict full 2>/dev/null; then :; else fail "strict full refused although the user has an ML-DSA key"; fi
+apply_config
+expect_login "new client, ML-DSA key" ssh-pq "$WORK/id_mldsa"
+[ "$(hostkey_of)" = ssh-mldsa44-ed25519 ] || fail "host key algorithm is $(hostkey_of)"
+expect_refused "existing Ed25519 key" ssh-pq "$WORK/id_ed25519"
+ssh-pq-switch strict off
+apply_config
+if SUDO_USER=root ssh-pq-switch strict full 2>/dev/null; then
+    fail "strict full accepted for a user without an ML-DSA key"
+fi
+echo "ok   strict full is refused for a user who has no ML-DSA key"
+expect_login "back to default: existing Ed25519 key" ssh-pq "$WORK/id_ed25519"
+
+step "client switch: plain ssh and ssh-keygen become the new ones"
+ssh-pq-switch client on
+hash -r
+[[ "$(ssh -V 2>&1)" == *OpenSSH_10.6* ]] || fail "ssh is not the new client: $(ssh -V 2>&1)"
+ssh-keygen -q -t mldsa44-ed25519 -N '' -f "$WORK/plain_name_key"
+ssh-keygen -l -f "$WORK/plain_name_key.pub"
+ssh-pq-switch client off
+hash -r
+if [ -n "$DISTRO_SSH" ]; then
+    [ "$(command -v ssh)" = /usr/bin/ssh ] || fail "ssh did not go back to the distribution's"
+fi
+echo "ok   client on and off"
+
+printf '\nIntegration test passed.\n'

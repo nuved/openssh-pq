@@ -1,0 +1,7 @@
+[Unit]
+Description=Hand the SSH ports back to the distribution's sshd after sshd-pq failed
+Documentation=man:ssh-pq-switch(8)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/ssh-pq-switch off

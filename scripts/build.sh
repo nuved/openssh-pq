@@ -1,0 +1,132 @@
+#!/bin/sh
+# build.sh: assemble the Debian source tree for one Ubuntu or Debian release and build it: source and binary packages, or with --source the signed source package a PPA takes.
+set -eu
+
+usage() {
+    cat >&2 <<USAGE
+Usage: scripts/build.sh [--source] [series]
+
+  series    Ubuntu: jammy (22.04), noble (24.04), resolute (26.04)
+            Debian: bookworm (12), trixie (13)
+            default: the release this machine runs
+  --source  only the source package, for Launchpad (Ubuntu). Signed with the
+            GPG key named in PPA_KEY, unsigned without it. This also runs on
+            macOS (brew install dpkg); PPA_SIGN_COMMAND names a gpg wrapper,
+            such as tools/ppa/gpg-keychain.
+
+PPA_REV (default 1) is the upload counter at the end of the version:
+10.6p2-1~ubuntu24.04.<PPA_REV>, 10.6p2-1~deb13.<PPA_REV>
+USAGE
+    exit 2
+}
+
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+SOURCE_ONLY=0
+SERIES=
+for argument in "$@"; do
+    case "$argument" in
+        --source) SOURCE_ONLY=1 ;;
+        -h | --help) usage ;;
+        -*) usage ;;
+        *) SERIES=$argument ;;
+    esac
+done
+if [ -z "$SERIES" ]; then
+    # shellcheck disable=SC1091
+    SERIES=$(. /etc/os-release && printf '%s' "${VERSION_CODENAME:-}")
+fi
+case "$SERIES" in
+    jammy) TARGET=ubuntu22.04 ;;
+    noble) TARGET=ubuntu24.04 ;;
+    resolute) TARGET=ubuntu26.04 ;;
+    bookworm) TARGET=deb12 ;;
+    trixie) TARGET=deb13 ;;
+    *)
+        echo "Unsupported series: ${SERIES:-unknown} (jammy, noble, resolute, bookworm, trixie)" >&2
+        exit 2
+        ;;
+esac
+PPA_REV=${PPA_REV:-1}
+case "$PPA_REV" in '' | *[!0-9]*) echo "PPA_REV must be a number" >&2; exit 2 ;; esac
+
+for command in dpkg-buildpackage dpkg-parsechangelog tar; do
+    if ! command -v "$command" >/dev/null 2>&1; then
+        echo "Required command not found: $command" >&2
+        exit 1
+    fi
+done
+
+VERSION=$(tr -d '[:space:]' < "$ROOT/VERSION")
+BASE_DEB_VERSION=$(dpkg-parsechangelog -l "$ROOT/debian/changelog" -S Version)
+SOURCE_DATE_EPOCH=$(dpkg-parsechangelog -l "$ROOT/debian/changelog" -S Timestamp)
+if [ "${BASE_DEB_VERSION%%-*}" != "$VERSION" ]; then
+    echo "VERSION ($VERSION) and debian/changelog ($BASE_DEB_VERSION) disagree." >&2
+    exit 1
+fi
+# ubuntu22.04 < ubuntu24.04 < ubuntu26.04 and deb12 < deb13, so a release
+# upgrade also upgrades this package.
+DEB_VERSION=${BASE_DEB_VERSION}~${TARGET}.${PPA_REV}
+
+UPSTREAM_DIR=${UPSTREAM_DIR:-$ROOT/upstream}
+export UPSTREAM_DIR
+"$ROOT/scripts/fetch.sh"
+
+BUILD_DIR=${BUILD_DIR:-$ROOT/build}/$SERIES
+ARTIFACT_DIR=${ARTIFACT_DIR:-$ROOT/artifacts}/$SERIES
+# Both end in /<series>, checked above; old uploads must not linger for dput.
+rm -rf "$BUILD_DIR" "$ARTIFACT_DIR"
+mkdir -p "$BUILD_DIR" "$ARTIFACT_DIR"
+BUILD_DIR=$(CDPATH='' cd -- "$BUILD_DIR" && pwd)
+ARTIFACT_DIR=$(CDPATH='' cd -- "$ARTIFACT_DIR" && pwd)
+SOURCE_DIR=$BUILD_DIR/openssh-pq-$VERSION
+
+# The upstream tarball, untouched, is the .orig of the source package; a
+# Launchpad builder has no network and builds from exactly these files.
+cp "$UPSTREAM_DIR/openssh-$VERSION.tar.gz" \
+    "$BUILD_DIR/openssh-pq_$VERSION.orig.tar.gz"
+cp "$UPSTREAM_DIR/openssh-$VERSION.tar.gz.asc" \
+    "$BUILD_DIR/openssh-pq_$VERSION.orig.tar.gz.asc"
+tar -xzf "$UPSTREAM_DIR/openssh-$VERSION.tar.gz" -C "$BUILD_DIR"
+mv "$BUILD_DIR/openssh-$VERSION" "$SOURCE_DIR"
+cp -R "$ROOT/debian" "$SOURCE_DIR/"
+find "$SOURCE_DIR/debian" -name .DS_Store -exec rm -f {} +
+sed "1s|^openssh-pq ([^)]*) [^;]*;|openssh-pq ($DEB_VERSION) $SERIES;|" \
+    "$ROOT/debian/changelog" > "$SOURCE_DIR/debian/changelog"
+
+export SOURCE_DATE_EPOCH
+export LC_ALL=C
+export TZ=UTC
+if [ -z "${DEB_BUILD_OPTIONS:-}" ]; then
+    JOBS=$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf '1\n')
+    export DEB_BUILD_OPTIONS="parallel=$JOBS"
+fi
+
+(
+    cd "$SOURCE_DIR"
+    if [ "$SOURCE_ONLY" -eq 1 ]; then
+        # -nc: the tree was put together a moment ago, and cleaning it would
+        # need debhelper, which a Mac that only signs and uploads has not.
+        set -- -S -sa -d -nc
+        if [ ! -e /var/lib/dpkg/status ]; then
+            # Not a Debian system: dpkg-genbuildinfo still wants to read a
+            # package database, so it gets an empty one.
+            mkdir -p "$BUILD_DIR/dpkg-admin"
+            : > "$BUILD_DIR/dpkg-admin/status"
+            set -- "$@" "--admindir=$BUILD_DIR/dpkg-admin"
+        fi
+        if [ -n "${PPA_KEY:-}" ]; then
+            # A wrapper is spoken to as gpg whatever its name is (dpkg 1.21.10
+            # or newer picks the command line by the program's name otherwise).
+            dpkg-buildpackage "$@" "-k$PPA_KEY" \
+                ${PPA_SIGN_COMMAND:+--sign-backend=gpg "--sign-command=$PPA_SIGN_COMMAND"}
+        else
+            dpkg-buildpackage "$@" -us -uc
+        fi
+    else
+        dpkg-buildpackage -us -uc -sa
+    fi
+)
+
+find "$BUILD_DIR" -maxdepth 1 -type f -exec cp {} "$ARTIFACT_DIR/" \;
+printf 'Written to %s:\n' "$ARTIFACT_DIR"
+ls -1 "$ARTIFACT_DIR"

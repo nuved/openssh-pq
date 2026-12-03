@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+
+# Never leave a machine without an sshd: hand the ports back to the
+# distribution's server before this one goes away.
+if [ "${1:-}" = "remove" ] || [ "${1:-}" = "deconfigure" ]; then
+    if [ -x /usr/sbin/ssh-pq-switch ]; then
+        if [ -d /run/systemd/system ]; then
+            /usr/sbin/ssh-pq-switch off || true
+        fi
+        /usr/sbin/ssh-pq-switch client off || true
+    fi
+fi
+
+#DEBHELPER#
+
+exit 0

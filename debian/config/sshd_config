@@ -1,0 +1,19 @@
+# sshd-pq: OpenSSH 10.6p2 next to the distribution's sshd.
+#
+# For every setting the first value read wins, so what you put in
+# /etc/ssh-pq/sshd_config.d/*.conf beats everything below.
+#
+# /etc/ssh-pq/generated/ is written by ssh-pq-switch and holds three things:
+# the host keys (the machine's existing ones plus a hybrid ML-DSA one), the
+# strict mode if you turned it on, and an Include of /etc/ssh/sshd_config, so
+# that logins, users, keys and PAM behave here as they do on the
+# distribution's sshd. Do not edit those files; run "ssh-pq-switch refresh"
+# after changing /etc/ssh/sshd_config.
+#
+# The port is not set here. sshd-pq.service passes "-p 4422" until
+# "ssh-pq-switch on" moves it to the ports of the distribution's sshd.
+
+PidFile /run/sshd-pq.pid
+
+Include /etc/ssh-pq/sshd_config.d/*.conf
+Include /etc/ssh-pq/generated/*.conf

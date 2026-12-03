@@ -1,0 +1,38 @@
+#!/bin/sh
+set -eu
+
+# The prerm hands the ports back with "ssh-pq-switch off". Should that have
+# been skipped, the marker that keeps the distribution's sshd from starting
+# must still not outlive the package that put it there.
+if [ "${1:-}" = "remove" ] || [ "${1:-}" = "purge" ]; then
+    if grep -qs 'ssh-pq-switch' /etc/ssh/sshd_not_to_be_run; then
+        rm -f /etc/ssh/sshd_not_to_be_run
+    fi
+fi
+
+if [ "${1:-}" = "purge" ]; then
+    rm -f \
+        /etc/ssh-pq/ssh_host_mldsa44_ed25519_key \
+        /etc/ssh-pq/ssh_host_mldsa44_ed25519_key.pub \
+        /etc/ssh-pq/ssh_host_ed25519_key \
+        /etc/ssh-pq/ssh_host_ed25519_key.pub \
+        /etc/ssh-pq/sshd-pq.env \
+        /run/sshd-pq.pid
+    rm -rf /etc/ssh-pq/generated /var/lib/openssh-pq /run/sshd-pq
+
+    if command -v deluser >/dev/null 2>&1 && \
+        getent passwd sshd-pq >/dev/null; then
+        deluser --system sshd-pq
+    fi
+    if command -v delgroup >/dev/null 2>&1 && \
+        getent group sshd-pq >/dev/null; then
+        delgroup sshd-pq
+    fi
+
+    rmdir /etc/ssh-pq/sshd_config.d /etc/ssh-pq/ssh_config.d /etc/ssh-pq \
+        /var/lib/sshd-pq/empty /var/lib/sshd-pq 2>/dev/null || true
+fi
+
+#DEBHELPER#
+
+exit 0

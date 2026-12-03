@@ -1,0 +1,10 @@
+/build/
+/artifacts/
+/upstream/
+*.deb
+*.ddeb
+*.buildinfo
+*.changes
+*.dsc
+*.upload
+.claude/

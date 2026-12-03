@@ -1,0 +1,39 @@
+Source: openssh-pq
+Section: net
+Priority: optional
+Maintainer: Novid <support@nimanou.com>
+Build-Depends:
+ debhelper-compat (= 13),
+ pkg-config,
+ libssl-dev,
+ libpam0g-dev,
+ zlib1g-dev,
+ libfido2-dev,
+ libcbor-dev,
+ libcrypt-dev,
+ libedit-dev
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+Homepage: https://github.com/nuved/openssh-pq
+
+Package: openssh-pq
+Architecture: any
+Depends:
+ ${shlibs:Depends},
+ ${misc:Depends},
+ adduser,
+ libpam-runtime,
+ libpam-modules
+Description: current OpenSSH with post-quantum algorithms, beside the system one
+ OpenSSH 10.6p2 installed under /opt/openssh-pq so that older Ubuntu
+ releases get ML-KEM-768 with X25519 key exchange and ML-DSA-44 with Ed25519
+ keys without replacing the distribution's openssh packages.
+ .
+ The server runs as sshd-pq.service on TCP port 4422, follows the access
+ rules of /etc/ssh/sshd_config and presents the machine's existing host keys
+ as well as a new hybrid one. The commands carry a -pq suffix: ssh-pq,
+ ssh-keygen-pq, scp-pq, sftp-pq and so on.
+ .
+ ssh-pq-switch moves sshd-pq onto the distribution's ports and back, undoing
+ the move by itself when it is not confirmed, and can put the client tools
+ first in PATH.

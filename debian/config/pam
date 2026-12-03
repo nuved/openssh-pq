@@ -1,0 +1,20 @@
+#%PAM-1.0
+# PAM service of sshd-pq when the machine has no /etc/pam.d/sshd to follow
+# (the distribution's openssh-server is not installed). Where that file
+# exists, ssh-pq-switch points sshd-pq at it instead (PAMServiceName sshd).
+
+@include common-auth
+
+account    required     pam_nologin.so
+@include common-account
+
+session    required     pam_loginuid.so
+session    optional     pam_keyinit.so force revoke
+@include common-session
+session    optional     pam_motd.so motd=/run/motd.dynamic
+session    optional     pam_motd.so noupdate
+session    required     pam_limits.so
+session    required     pam_env.so
+session    required     pam_env.so envfile=/etc/default/locale
+
+@include common-password

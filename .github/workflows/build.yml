@@ -1,0 +1,67 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.series }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        series: [jammy, noble, resolute, bookworm, trixie]
+        arch: [amd64, arm64]
+        include:
+          - series: jammy
+            image: ubuntu:22.04
+          - series: noble
+            image: ubuntu:24.04
+          - series: resolute
+            image: ubuntu:26.04
+          - series: bookworm
+            image: debian:12
+          - series: trixie
+            image: debian:13
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A container has no systemd, so this covers the build, lintian and
+      # tests/integration.sh next to the release's own openssh packages.
+      # tests/switch.sh needs a real machine: tools/vm/vm.sh.
+      - name: Build and test in the target release
+        run: |
+          docker run --rm \
+            --cap-add AUDIT_CONTROL \
+            --volume "$GITHUB_WORKSPACE:/src" \
+            --workdir /src \
+            --env DEBIAN_FRONTEND=noninteractive \
+            '${{ matrix.image }}' \
+            bash -euo pipefail -c '
+              apt-get update -q
+              apt-get install -y -q --no-install-recommends \
+                build-essential debhelper devscripts fakeroot pkg-config \
+                libssl-dev libpam0g-dev zlib1g-dev libfido2-dev libcbor-dev \
+                libcrypt-dev libedit-dev curl ca-certificates gnupg lintian \
+                openssh-server openssh-client
+              scripts/build.sh ${{ matrix.series }}
+              lintian --fail-on error artifacts/${{ matrix.series }}/*.changes
+              tests/integration.sh artifacts/${{ matrix.series }}/openssh-pq_*_${{ matrix.arch }}.deb
+            '
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openssh-pq-${{ matrix.series }}-${{ matrix.arch }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14

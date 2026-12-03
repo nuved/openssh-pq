@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+
+if [ "${1:-}" = "configure" ]; then
+    if ! getent passwd sshd-pq >/dev/null; then
+        adduser --system \
+            --group \
+            --no-create-home \
+            --home /var/lib/sshd-pq/empty \
+            --shell /usr/sbin/nologin \
+            sshd-pq
+    fi
+
+    install -d -o root -g root -m 0755 /var/lib/sshd-pq/empty
+    install -d -o root -g root -m 0755 /var/lib/openssh-pq
+    install -d -o root -g root -m 0755 /etc/ssh-pq /etc/ssh-pq/generated
+
+    # Host keys, and the link to the distribution's sshd rules. Fails the
+    # installation rather than leave a server that cannot start.
+    /usr/sbin/ssh-pq-switch refresh
+fi
+
+#DEBHELPER#
+
+exit 0

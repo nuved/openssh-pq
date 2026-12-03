@@ -1,0 +1,252 @@
+#!/bin/bash
+# switch.sh: prove "ssh-pq-switch on/confirm/off" against the distribution's real sshd under systemd, across two reboots.
+#
+# Only in a throwaway VM that has openssh-server and openssh-pq installed
+# (tools/vm/vm.sh runs it): it stops and starts the machine's sshd, adds an
+# account with a password and sudo, and at the end removes openssh-pq.
+#
+#   switch.sh phase1    side by side, a trial that times out, a trial left open
+#   (reboot)
+#   switch.sh phase2    the reboot ended the trial; switch, confirm, upgrade of openssh-server
+#   (reboot)
+#   switch.sh phase3    the switch survived the reboot; off; removing the package while switched
+set -euo pipefail
+
+[ "$(id -u)" -eq 0 ] || { echo "Run as root in a throwaway VM." >&2; exit 1; }
+[ -d /run/systemd/system ] || { echo "This test needs systemd." >&2; exit 1; }
+PHASE=${1:-}
+
+TEST_USER=pqtest
+PASSWORD='pq-Test-2026!'
+DIR=/var/tmp/pq-switch-test
+KEY=$DIR/id_ed25519
+KNOWN=$DIR/known_hosts
+NATIVE_BANNER=$DIR/native_banner
+# Seconds a trial lasts in this test; an emulated machine needs more.
+TRIAL=${PQ_TEST_TRIAL:-40}
+mkdir -p "$DIR"
+
+step() { printf '\n== %s\n' "$*"; }
+fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+
+# The version string a port greets with, e.g. SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.
+banner() {
+    local line=
+    for _ in $(seq 1 40); do
+        # In braces: a redirection on a bare exec would silence this script's
+        # own stderr for good.
+        if { exec 3<>"/dev/tcp/127.0.0.1/$1"; } 2>/dev/null; then
+            IFS= read -r -t 5 line <&3 || true
+            exec 3<&- 3>&-
+            [ -n "$line" ] && { printf '%s\n' "${line%$'\r'}"; return 0; }
+        fi
+        sleep 0.5
+    done
+    echo none
+}
+expect_banner() {
+    local got
+    got=$(banner "$1")
+    case "$got" in
+        *"$2"*) printf 'ok   port %-5s %s\n' "$1" "$got" ;;
+        *) fail "port $1 answers \"$got\", expected $2" ;;
+    esac
+}
+native_version() { cat "$NATIVE_BANNER"; }
+
+# The distribution's client, the account's old key, and the host keys
+# learned from the distribution's sshd BEFORE any switch, checked strictly:
+# a changed host key or a refused key fails the login.
+key_login() {
+    /usr/bin/ssh -vv -p "$1" -i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes \
+        -o ConnectTimeout=10 -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN" \
+        "$TEST_USER@127.0.0.1" "${2:-echo ok}" 2> "$DIR/log"
+}
+password_login() {
+    sshpass -p "$PASSWORD" /usr/bin/ssh -p "$1" -o PubkeyAuthentication=no \
+        -o PreferredAuthentications=password,keyboard-interactive -o ConnectTimeout=10 \
+        -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN" \
+        "$TEST_USER@127.0.0.1" 'echo ok' 2> "$DIR/log"
+}
+expect_logins() {
+    local port=$1 what=$2 out
+    out=$(key_login "$port") || { tail -n 20 "$DIR/log" >&2; fail "$what: key login on port $port"; }
+    [ "$out" = ok ] || fail "$what: key login gave no output"
+    printf 'ok   %-46s key login, known host key, kex=%s\n' "$what" \
+        "$(awk -F'kex: algorithm: ' 'NF > 1 { sub(/\r$/, "", $2); print $2; exit }' "$DIR/log")"
+    out=$(password_login "$port") || { tail -n 20 "$DIR/log" >&2; fail "$what: password login on port $port"; }
+    [ "$out" = ok ] || fail "$what: password login gave no output"
+    printf 'ok   %-46s password login through PAM\n' "$what"
+}
+state() { ssh-pq-switch status | sed -n 's/^server: *\([a-z ]*\)\..*/\1/p'; }
+expect_state() {
+    [ "$(state)" = "$1" ] || { ssh-pq-switch status; fail "state is \"$(state)\", expected \"$1\""; }
+    echo "ok   state: $1"
+}
+units() {
+    for unit in ssh.socket ssh.service; do
+        printf '%s=%s/%s ' "$unit" "$(systemctl is-enabled "$unit" 2>/dev/null || true)" \
+            "$(systemctl is-active "$unit" 2>/dev/null || true)"
+    done
+    echo
+}
+
+case "$PHASE" in
+phase1)
+    step "Prepare: an account as it would exist already, password logins allowed"
+    command -v sshpass >/dev/null || fail "install sshpass first"
+    id "$TEST_USER" >/dev/null 2>&1 || useradd --create-home --shell /bin/bash "$TEST_USER"
+    echo "$TEST_USER:$PASSWORD" | chpasswd
+    echo "$TEST_USER ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/pqtest
+    chmod 0440 /etc/sudoers.d/pqtest
+    [ -f "$KEY" ] || /usr/bin/ssh-keygen -q -t ed25519 -N '' -f "$KEY"
+    install -d -o "$TEST_USER" -g "$TEST_USER" -m 0700 "/home/$TEST_USER/.ssh"
+    install -o "$TEST_USER" -g "$TEST_USER" -m 0600 "$KEY.pub" "/home/$TEST_USER/.ssh/authorized_keys"
+    # First value wins in sshd_config, so this beats the cloud image's "no".
+    echo 'PasswordAuthentication yes' > /etc/ssh/sshd_config.d/00-pqtest.conf
+    systemctl reload ssh.service 2>/dev/null || systemctl restart ssh.service
+    ssh-pq-switch refresh
+    banner 22 > "$NATIVE_BANNER"
+    case "$(native_version)" in *OpenSSH_10.6*) fail "port 22 is already OpenSSH 10.6" ;; esac
+    /usr/bin/ssh-keyscan -p 22 127.0.0.1 2>/dev/null | sed 's/^127.0.0.1 /127.0.0.1,[127.0.0.1]:4422 /' > "$KNOWN"
+    [ -s "$KNOWN" ] || fail "could not read the distribution sshd's host keys"
+    echo "distribution sshd: $(native_version)"
+    echo "units before:      $(units)"
+    units > "$DIR/units_before"
+
+    step "Side by side"
+    expect_state "side by side"
+    expect_banner 22 "$(native_version)"
+    expect_banner 4422 OpenSSH_10.6
+    expect_logins 22 "distribution sshd, port 22"
+    expect_logins 4422 "sshd-pq, port 4422"
+
+    step "on: sshd-pq takes port 22, sessions survive"
+    ssh-pq-switch on --timeout "$TRIAL"
+    armed=$(date +%s)
+    expect_state trial
+    expect_banner 22 OpenSSH_10.6
+    expect_logins 22 "sshd-pq on port 22 (trial)"
+    [ "$(ssh-pq-switch on 2>&1 || true)" != "" ] || fail "a second on said nothing"
+    if ssh-pq-switch confirm 2>"$DIR/confirm.err"; then
+        fail "confirm was accepted from a login that came through the old sshd"
+    fi
+    grep -q 'old sshd' "$DIR/confirm.err" || { cat "$DIR/confirm.err"; fail "confirm failed for another reason"; }
+    echo "ok   confirm refused from a session of the old sshd"
+
+    [ $(($(date +%s) - armed)) -lt "$TRIAL" ] || fail "the checks outran the trial; raise PQ_TEST_TRIAL"
+
+    step "Not confirmed: it goes back by itself"
+    for _ in $(seq 1 $((TRIAL + 60))); do
+        [ "$(state)" = "side by side" ] && break
+        sleep 1
+    done
+    echo "went back $(($(date +%s) - armed))s after the switch (trial: ${TRIAL}s)"
+    [ $(($(date +%s) - armed)) -ge "$TRIAL" ] || fail "went back before the trial ended"
+    expect_state "side by side"
+    expect_banner 22 "$(native_version)"
+    expect_banner 4422 OpenSSH_10.6
+    expect_logins 22 "distribution sshd again"
+    [ "$(units)" = "$(cat "$DIR/units_before")" ] || fail "units changed: $(units)"
+    echo "ok   units as before: $(units)"
+
+    step "on again, left unconfirmed for the reboot"
+    ssh-pq-switch on --timeout 3600
+    expect_state trial
+    expect_banner 22 OpenSSH_10.6
+    echo "phase1 passed; reboot now"
+    ;;
+
+phase2)
+    step "A reboot ends an unconfirmed trial"
+    expect_state "side by side"
+    expect_banner 22 "$(native_version)"
+    expect_banner 4422 OpenSSH_10.6
+    expect_logins 22 "distribution sshd after reboot"
+
+    step "on, then confirm from a login through sshd-pq"
+    ssh-pq-switch on --timeout 600
+    expect_banner 22 OpenSSH_10.6
+    key_login 22 'sudo ssh-pq-switch confirm' || { tail -n 20 "$DIR/log" >&2; fail "confirm through sshd-pq"; }
+    expect_state switched
+    [ -e /etc/ssh/sshd_not_to_be_run ] || fail "confirm left no sshd_not_to_be_run marker"
+    timers=$(systemctl list-timers --all)
+    [[ "$timers" != *ssh-pq-switch-rollback* ]] || fail "the rollback timer is still armed"
+    echo "units now:         $(units)"
+    for unit in ssh.socket ssh.service; do
+        [ "$(systemctl is-enabled "$unit" 2>/dev/null || true)" != enabled ] || fail "$unit is still enabled"
+    done
+    expect_logins 22 "sshd-pq on port 22 (confirmed)"
+
+    step "An upgrade of the distribution's openssh-server leaves the switch alone"
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall openssh-server >/dev/null
+    dpkg --audit
+    expect_banner 22 OpenSSH_10.6
+    expect_state switched
+    echo "phase2 passed; reboot now"
+    ;;
+
+phase3)
+    step "The confirmed switch survives a reboot"
+    expect_state switched
+    expect_banner 22 OpenSSH_10.6
+    expect_logins 22 "sshd-pq on port 22 after reboot"
+
+    step "strict kex on the main port"
+    ssh-pq-switch strict kex
+    sleep 1
+    if /usr/bin/ssh -p 22 -i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o KexAlgorithms=curve25519-sha256 \
+        -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN" "$TEST_USER@127.0.0.1" true 2>/dev/null; then
+        fail "a classical key exchange was accepted in strict mode"
+    fi
+    echo "ok   classical key exchange refused"
+    ssh-pq-switch strict off
+    sleep 1
+
+    step "A configuration that 10.6 rejects: systemd hands port 22 back"
+    echo 'NoSuchKeyword yes' > /etc/ssh-pq/sshd_config.d/zz-broken.conf
+    systemctl restart sshd-pq 2>/dev/null || true
+    for _ in $(seq 1 120); do
+        [ "$(state)" = "side by side" ] && break
+        sleep 1
+    done
+    expect_state "side by side"
+    expect_banner 22 "$(native_version)"
+    expect_logins 22 "distribution sshd after the fallback"
+    rm -f /etc/ssh-pq/sshd_config.d/zz-broken.conf
+    systemctl reset-failed sshd-pq
+    systemctl restart sshd-pq
+    expect_banner 4422 OpenSSH_10.6
+
+    step "off: the distribution's sshd is back"
+    ssh-pq-switch on --timeout 600
+    ssh-pq-switch confirm --force
+    expect_banner 22 OpenSSH_10.6
+    ssh-pq-switch off
+    expect_state "side by side"
+    expect_banner 22 "$(native_version)"
+    expect_banner 4422 OpenSSH_10.6
+    expect_logins 22 "distribution sshd, port 22"
+    [ "$(units)" = "$(cat "$DIR/units_before")" ] || fail "units differ from the start: $(units)"
+    echo "ok   units as at the start: $(units)"
+    [ ! -e /etc/ssh/sshd_not_to_be_run ] || fail "off left the sshd_not_to_be_run marker behind"
+
+    step "Removing the package while switched hands port 22 back first"
+    ssh-pq-switch on --timeout 600
+    ssh-pq-switch confirm --force
+    expect_banner 22 OpenSSH_10.6
+    DEBIAN_FRONTEND=noninteractive apt-get remove -y openssh-pq >/dev/null
+    expect_banner 22 "$(native_version)"
+    expect_logins 22 "distribution sshd after removal"
+    [ "$(units)" = "$(cat "$DIR/units_before")" ] || fail "units differ from the start: $(units)"
+    [ ! -e /usr/local/bin/ssh ] || fail "/usr/local/bin/ssh was left behind"
+    [ ! -e /etc/ssh/sshd_not_to_be_run ] || fail "removal left the sshd_not_to_be_run marker behind"
+
+    rm -f /etc/ssh/sshd_config.d/00-pqtest.conf /etc/sudoers.d/pqtest
+    echo "phase3 passed"
+    ;;
+*)
+    echo "Usage: $0 phase1|phase2|phase3" >&2
+    exit 2
+    ;;
+esac

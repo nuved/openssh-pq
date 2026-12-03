@@ -1,0 +1,185 @@
+# openssh-pq
+
+OpenSSH 10.6p2 for Ubuntu 22.04, 24.04 and 26.04 and Debian 12 and 13, installed next to the release's own OpenSSH, with one command to switch a server over to it and back.
+
+The releases ship older OpenSSH versions and keep them for their whole life. This package gives all of them the same current one, with ML-KEM key exchange and ML-DSA keys, and leaves the system's `openssh-server` and `openssh-client` packages alone.
+
+What the releases have on their own, measured in fresh cloud images in December 2026:
+
+| Release | Its OpenSSH | ML-KEM key exchange | sntrup761 key exchange | `ssh-keygen -t mldsa44-ed25519` |
+| --- | --- | --- | --- | --- |
+| Ubuntu 22.04 | 8.9p1 | no | there, but the client prefers curve25519 | unknown key type |
+| Ubuntu 24.04 | 9.6p1 | no | yes, preferred | unknown key type |
+| Ubuntu 26.04 | 10.2p1 | yes, preferred | yes | unknown key type |
+| any of them with openssh-pq | 10.6p2 | yes, preferred | yes | works |
+
+## Install
+
+Ubuntu 22.04, 24.04 and 26.04, amd64 and arm64, from the PPA:
+
+```bash
+sudo add-apt-repository ppa:novid/openssh-pq
+sudo apt install openssh-pq
+```
+
+Debian 12 and 13: Launchpad builds for Ubuntu only, so take the `.deb` for your release from the [releases page](https://github.com/nuved/openssh-pq/releases) and check it against the signed `SHA256SUMS` there:
+
+```bash
+gpg --verify SHA256SUMS.asc SHA256SUMS && sha256sum --ignore-missing -c SHA256SUMS
+sudo apt install ./openssh-pq_10.6p2-1.deb13.1_amd64.deb
+```
+
+Nothing changes on port 22. A second server, `sshd-pq`, starts on port 4422 with the same logins as your normal one: it reads `/etc/ssh/sshd_config`, uses the same PAM rules and `authorized_keys`, and presents the host keys the machine is already known by, plus a new ML-DSA one. Try it from another machine:
+
+```bash
+ssh -p 4422 you@server
+```
+
+`ssh-pq-switch status` shows what serves which port.
+
+## Switch the server over
+
+```bash
+sudo ssh-pq-switch on
+```
+
+`sshd-pq` takes port 22 (or whatever ports `/etc/ssh/sshd_config` names) and the release's sshd is stopped. Your current session stays connected. Now open a second terminal, log in the way you always do, and in that new login run:
+
+```bash
+sudo ssh-pq-switch confirm
+```
+
+If you don't, because the login failed or you got cut off, a systemd timer puts everything back after five minutes. A reboot puts it back too. After `confirm`, if `sshd-pq` ever fails to start (a bad line in a config file, say), systemd runs `ssh-pq-switch off` by itself and the release's sshd takes the ports again. `confirm` is refused from a session that came in through the old server, since that session proves nothing about the new one.
+
+Going back is one command at any time, and removing the package does it for you first:
+
+```bash
+sudo ssh-pq-switch off
+```
+
+Clients notice nothing except better cryptography: same port, same host keys, same passwords and keys. Which key exchange a client ends up with is the client's choice among what both sides have. Measured against `sshd-pq`: the stock client of 26.04 negotiates ML-KEM, the one of 24.04 sntrup761, and the one of 22.04 classical curve25519, because that's what it asks for first.
+
+## Post-quantum keys
+
+```bash
+ssh-keygen-pq -t mldsa44-ed25519
+```
+
+Every tool is there with a `-pq` suffix: `ssh-pq`, `scp-pq`, `sftp-pq`, `ssh-keygen-pq`, `ssh-keyscan-pq`, `ssh-add-pq`, `ssh-agent-pq`. To have the plain names run the new versions:
+
+```bash
+sudo ssh-pq-switch client on     # ssh, scp, sftp, ssh-keygen ... are now 10.6
+ssh-keygen -t mldsa44-ed25519
+sudo ssh-pq-switch client off    # the release's tools again
+```
+
+This only adds links in `/usr/local/bin`, which comes before `/usr/bin` in a normal PATH. The release's binaries in `/usr/bin` stay where they are, so anything that calls `/usr/bin/ssh` by its full path keeps the old client.
+
+## Refuse everything that is not post-quantum
+
+By default `sshd-pq` prefers post-quantum key exchange and still accepts classical clients, so nobody is shut out. Two stricter settings:
+
+```bash
+sudo ssh-pq-switch strict kex    # only mlkem768x25519-sha256 and sntrup761x25519-sha512
+sudo ssh-pq-switch strict full   # that, and only ML-DSA hybrid host and user keys
+sudo ssh-pq-switch strict off
+```
+
+`strict kex` still lets in the stock clients of all three Ubuntu releases; the one of 22.04 (OpenSSH 8.9) then uses sntrup761. `strict full` needs a 10.6 client and an ML-DSA key in `authorized_keys`; it is refused while the user running it has none there.
+
+## What is at risk, and what this changes
+
+Two different things in SSH depend on mathematics a large quantum computer would break.
+
+The key exchange protects the session's contents. Someone who records your traffic today can decrypt it once such a computer exists, so this is the part worth fixing now. A hybrid key exchange (ML-KEM-768 or sntrup761, each combined with X25519) fixes it, and stays as strong as X25519 if the newer half turns out to have a flaw.
+
+Host and user keys only prove identity while you connect. Forging them needs the quantum computer to exist at that moment, so there is more time. `ssh-mldsa44-ed25519` keys (ML-DSA-44 combined with Ed25519) are the preparation for that day.
+
+ML-KEM and ML-DSA are the NIST standards FIPS 203 and FIPS 204.
+
+## What it puts on your system
+
+| Path | What |
+| --- | --- |
+| `/opt/openssh-pq/` | the OpenSSH 10.6p2 build |
+| `/usr/bin/*-pq`, `/usr/sbin/sshd-pq`, `/usr/sbin/ssh-pq-switch` | commands |
+| `/etc/ssh-pq/sshd_config`, `ssh_config` | configuration; your own server settings go in `/etc/ssh-pq/sshd_config.d/*.conf` and win over everything else |
+| `/etc/ssh-pq/generated/` | written by `ssh-pq-switch`: host key list, strict mode, the Include of `/etc/ssh/sshd_config` |
+| `/etc/ssh-pq/ssh_host_mldsa44_ed25519_key` | the new host key |
+| `sshd-pq.service` | the server; `journalctl -u sshd-pq` |
+
+It never edits a file in `/etc/ssh`. `ssh-pq-switch on` stops `ssh.service` and `ssh.socket`. `confirm` disables them and adds the empty marker `/etc/ssh/sshd_not_to_be_run`, the distribution's own off switch for its sshd; without it, cloud-init on Ubuntu 26.04 starts `ssh.service` at boot even though it's disabled. `off` removes the marker and restores the units as they were.
+
+After changing `/etc/ssh/sshd_config`, run `sudo ssh-pq-switch refresh`. The side port and the length of the trial can be set in `/etc/ssh-pq/switch.conf` (`SIDE_PORT=4422`, `TRIAL_SECONDS=300`).
+
+## Limits
+
+- No Kerberos. The build has no GSSAPI, and `ssh-pq-switch on` refuses to switch a server that has `GSSAPIAuthentication yes`.
+- If `/etc/ssh/sshd_config` uses a keyword that only Debian's patched OpenSSH knows, 10.6 can't read it. `sshd-pq` then runs with its own rules (public keys only), says so at install and in `status`, and `on` refuses until that is fixed.
+- A file that sits under `/etc/ssh` without being named in the configuration (`sshrc`, `shosts.equiv`) is looked for under `/etc/ssh-pq` instead.
+- `ssh-pq-switch on` needs systemd. The package installs and runs without it, for example in a container.
+
+## Build and test
+
+```bash
+sudo apt install build-essential debhelper devscripts fakeroot pkg-config \
+  libssl-dev libpam0g-dev zlib1g-dev libfido2-dev libcbor-dev libcrypt-dev \
+  libedit-dev curl ca-certificates gnupg
+scripts/build.sh                  # for the release you are on
+sudo apt install ./artifacts/*/openssh-pq_*_$(dpkg --print-architecture).deb
+```
+
+`scripts/fetch.sh` downloads the upstream tarball once and checks it against a pinned SHA-256 and the OpenSSH release-signing key. The source is built unmodified.
+
+`tests/integration.sh` installs a built package and checks the algorithms, logins with old and new keys and clients, both strict modes and the client switch. `tests/switch.sh` runs the switch against the release's real sshd: the timed rollback, the rollback by reboot, `confirm`, an upgrade of `openssh-server` while switched, `off`, and removal of the package while switched. Both change the machine they run on, so `tools/vm/vm.sh` boots a throwaway Ubuntu or Debian cloud image under QEMU for them:
+
+```bash
+tools/vm/vm.sh test noble          # 24.04 on the host's architecture
+tools/vm/vm.sh test jammy amd64    # 22.04, emulated on an Apple Silicon Mac
+tools/vm/vm.sh test trixie         # Debian 13
+```
+
+What has passed so far, each release in a fresh VM with its own sshd on port 22, 65 checks per run (3 December 2026):
+
+| Release | arm64 | amd64 |
+| --- | --- | --- |
+| Ubuntu 22.04 | passed | build and login tests in CI |
+| Ubuntu 24.04 | passed | build and login tests in CI |
+| Ubuntu 26.04 | passed | build and login tests in CI |
+| Debian 12, 13 | build and login tests in CI | build and login tests in CI |
+
+CI builds every release on both architectures in a container and runs `tests/integration.sh`; a container has no systemd, so the switch itself is only proven where the table says "passed".
+
+## Who signs what
+
+| What | Signed by | Checked by |
+| --- | --- | --- |
+| the OpenSSH tarball | the OpenSSH release key `7168 B983 815A 5EEF 59A4 ADFD 2A3F 414E 7360 60BA` | `scripts/fetch.sh` on every build, together with a pinned SHA-256; the key also travels in the source package as `debian/upstream/signing-key.asc` |
+| each source upload to the PPA | the packaging key `0ABD 115F 2E14 E02A 3C92 AC95 6FC3 9203 4035 C167` (Ed25519) | Launchpad, which refuses an upload not signed by a key of the PPA's owner |
+| the PPA's package index | the PPA's own archive key, made and held by Launchpad | apt on your machine; `add-apt-repository` installs that key for this PPA alone |
+| `SHA256SUMS` of the Debian packages | the packaging key | you, with `gpg --verify` |
+
+Launchpad compiles the binaries on its own builders from the signed source, without network access, so nothing that reaches your machine through the PPA was built on a private computer.
+
+## Publishing to the PPA
+
+With the secret half of the packaging key, on Ubuntu or Debian:
+
+```bash
+sudo apt install dpkg-dev dput gnupg curl
+PPA_KEY=<fingerprint> scripts/ppa-upload.sh           # jammy, noble, resolute
+```
+
+On a Mac, `brew install dpkg gnupg` is enough. `tools/ppa/gpg-keychain` lets gpg take the key's passphrase from the login Keychain, and `tools/ppa/upload.sh` stands in for dput:
+
+```bash
+PPA_KEY=<fingerprint> PPA_SIGN_COMMAND=$PWD/tools/ppa/gpg-keychain scripts/ppa-upload.sh
+```
+
+The packaging key stays on the maintainer's machine; no copy of it sits in GitHub secrets, so no workflow can sign an upload. To upload the same OpenSSH again after a packaging change, raise `PPA_REV`.
+
+## Credits and licence
+
+The idea and the first shape of the packaging come from [johannestaas/openssh-pq](https://github.com/johannestaas/openssh-pq), which packages the same OpenSSH as a post-quantum-only server on its own port. This one aims at a different job: carrying an existing server and its users over without anyone noticing.
+
+The packaging is BSD-2-Clause. OpenSSH keeps its own licences; the complete upstream notices are installed as `/usr/share/doc/openssh-pq/LICENCE.OpenSSH`.

@@ -1,0 +1,542 @@
+#!/bin/sh
+# ssh-pq-switch: move sshd-pq onto the distribution sshd's ports and back (undone by itself unless confirmed), set the strict mode, put the client tools first in PATH.
+set -u
+
+PREFIX=/opt/openssh-pq
+ETC=/etc/ssh-pq
+GEN=$ETC/generated
+STATE_DIR=/var/lib/openssh-pq
+STATE=$STATE_DIR/state
+RUN_DIR=/run/sshd-pq
+TRIAL_ENV=$RUN_DIR/trial.env
+PORT_ENV=$ETC/sshd-pq.env
+SSHD=$PREFIX/sbin/sshd
+CONFIG=$ETC/sshd_config
+NATIVE_SSHD=/usr/sbin/sshd
+NATIVE_CONFIG=/etc/ssh/sshd_config
+# Debian's own way to keep its sshd from starting: ssh.service and ssh.socket
+# both carry ConditionPathExists=!/etc/ssh/sshd_not_to_be_run. "disable" is
+# not enough, since other units may still ask for sshd.service at boot
+# (cloud-init does on Ubuntu 26.04).
+NATIVE_STOP_MARKER=/etc/ssh/sshd_not_to_be_run
+UNIT=sshd-pq.service
+ROLLBACK=ssh-pq-switch-rollback
+LOCAL_BIN=/usr/local/bin
+CLIENT_TOOLS="ssh scp sftp ssh-keygen ssh-keyscan ssh-add ssh-agent"
+PQ_KEX=mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com
+
+# Optional local settings: SIDE_PORT and TRIAL_SECONDS.
+SIDE_PORT=4422
+TRIAL_SECONDS=300
+# shellcheck disable=SC1091
+[ -r "$ETC/switch.conf" ] && . "$ETC/switch.conf"
+
+usage() {
+    cat <<EOF
+Usage: ssh-pq-switch <command>
+
+  status               what serves which port, the mode, which ssh is first in PATH
+  on [--timeout SEC]   sshd-pq takes the ports of the distribution's sshd, which is
+                       stopped. Undone after SEC seconds (default $TRIAL_SECONDS) unless confirmed.
+  confirm              keep it: run this from a NEW login that came in through sshd-pq
+  off                  back to the distribution's sshd; sshd-pq returns to port $SIDE_PORT
+  strict off|kex|full  kex:  only post-quantum key exchange is accepted
+                       full: also only ML-DSA hybrid host and user keys
+  client on|off        ssh, scp, sftp, ssh-keygen, ssh-keyscan, ssh-add, ssh-agent in
+                       $LOCAL_BIN point at the new versions (off removes them)
+  refresh              rebuild $GEN after /etc/ssh/sshd_config changed
+
+Logged-in sessions survive every one of these.
+EOF
+}
+
+say() { [ "${QUIET:-0}" = 1 ] || printf '%s\n' "$*"; }
+warn() { printf 'ssh-pq-switch: %s\n' "$*" >&2; }
+die() { warn "$*"; exit 1; }
+
+need_root() {
+    [ "$(id -u)" -eq 0 ] || die "run this as root (sudo ssh-pq-switch $*)"
+}
+
+have_systemd() {
+    [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1
+}
+
+state_get() {
+    [ -r "$STATE" ] || return 0
+    sed -n "s/^$1=//p" "$STATE" | head -n 1
+}
+
+state_set() {
+    mkdir -p "$STATE_DIR"
+    {
+        [ -r "$STATE" ] && grep -v "^$1=" "$STATE"
+        printf '%s=%s\n' "$1" "$2"
+    } > "$STATE.new"
+    mv "$STATE.new" "$STATE"
+}
+
+server_state() {
+    s=$(state_get server)
+    # A trial does not outlive a reboot: its port file lives in /run.
+    if [ "$s" = trial ] && [ ! -e "$TRIAL_ENV" ]; then
+        s=side
+    fi
+    printf '%s\n' "${s:-side}"
+}
+
+# The distribution's sshd units that exist here, the socket first: stopping
+# the service while its socket still listens would only start it again.
+native_units() {
+    have_systemd || return 0
+    for unit in ssh.socket ssh.service; do
+        if systemctl cat "$unit" >/dev/null 2>&1; then
+            printf '%s\n' "$unit"
+        fi
+    done
+}
+
+# Atomic write of stdin to $1, mode 0644.
+write_file() {
+    cat > "$1.new" && chmod 0644 "$1.new" && mv "$1.new" "$1"
+}
+
+ensure_host_key() {
+    # $1 type, $2 path
+    [ -s "$2" ] && return 0
+    (umask 077 && "$PREFIX/bin/ssh-keygen" -q -t "$1" -N '' -f "$2") || return 1
+    chmod 0600 "$2" && chmod 0644 "$2.pub"
+}
+
+# "sshd -T" spells its keywords in lowercase up to OpenSSH 10.5 and as
+# written in sshd_config(5) from 10.6 on; every reader here accepts both.
+native_host_keys() {
+    keys=
+    if [ -x "$NATIVE_SSHD" ] && [ -r "$NATIVE_CONFIG" ]; then
+        keys=$("$NATIVE_SSHD" -T 2>/dev/null | awk 'tolower($1) == "hostkey" { print $2 }')
+    fi
+    if [ -z "$keys" ]; then
+        keys="/etc/ssh/ssh_host_ed25519_key /etc/ssh/ssh_host_ecdsa_key /etc/ssh/ssh_host_rsa_key"
+    fi
+    for key in $keys; do
+        [ -s "$key" ] && printf '%s\n' "$key"
+    done
+}
+
+write_host_keys() {
+    # $1: host key paths to leave out because sshd-pq already gets them
+    # through the included /etc/ssh/sshd_config.
+    {
+        echo "# Written by ssh-pq-switch refresh; do not edit."
+        echo "# The hybrid ML-DSA key, then the keys this machine is already known by,"
+        echo "# so no client sees a changed host key."
+        echo "HostKey $ETC/ssh_host_mldsa44_ed25519_key"
+        found=0
+        for key in $(native_host_keys); do
+            found=1
+            case " $1 " in *" $key "*) continue ;; esac
+            echo "HostKey $key"
+        done
+        if [ "$found" -eq 0 ]; then
+            echo "HostKey $ETC/ssh_host_ed25519_key"
+        fi
+    } | write_file "$GEN/10-hostkeys.conf"
+}
+
+write_strict() {
+    mode=$(state_get strict)
+    case "${mode:-off}" in
+        kex)
+            {
+                echo "# Written by ssh-pq-switch strict kex; do not edit."
+                echo "KexAlgorithms $PQ_KEX"
+            } | write_file "$GEN/20-strict.conf"
+            ;;
+        full)
+            sig=$("$PREFIX/bin/ssh" -Q key | grep mldsa | paste -sd, -)
+            {
+                echo "# Written by ssh-pq-switch strict full; do not edit."
+                echo "KexAlgorithms $PQ_KEX"
+                echo "HostKeyAlgorithms $sig"
+                echo "PubkeyAcceptedAlgorithms $sig"
+            } | write_file "$GEN/20-strict.conf"
+            ;;
+        *)
+            rm -f "$GEN/20-strict.conf"
+            ;;
+    esac
+}
+
+write_policy_native() {
+    {
+        echo "# Written by ssh-pq-switch refresh; do not edit."
+        echo "# sshd-pq follows the distribution's sshd: same logins, users, keys, PAM."
+        [ -r /etc/pam.d/sshd ] && echo "PAMServiceName sshd"
+        echo "Include $NATIVE_CONFIG"
+    } | write_file "$GEN/90-policy.conf"
+}
+
+write_policy_standalone() {
+    {
+        echo "# Written by ssh-pq-switch refresh; do not edit."
+        echo "# There is no /etc/ssh/sshd_config that sshd-pq can follow, so it takes"
+        echo "# no password: public keys only. Your own rules go in"
+        echo "# $ETC/sshd_config.d/*.conf."
+        echo "UsePAM yes"
+        echo "PasswordAuthentication no"
+        echo "KbdInteractiveAuthentication no"
+        echo "X11Forwarding yes"
+        echo "PrintMotd no"
+        echo "AcceptEnv LANG LC_* COLORTERM NO_COLOR"
+        echo "Subsystem sftp internal-sftp"
+    } | write_file "$GEN/90-policy.conf"
+}
+
+# Rebuild $GEN. Leaves sshd-pq with a configuration that passes "sshd -t",
+# or returns 1.
+refresh() {
+    mkdir -p "$GEN" "$STATE_DIR" "$ETC/sshd_config.d" || return 1
+    ensure_host_key mldsa44-ed25519 "$ETC/ssh_host_mldsa44_ed25519_key" || return 1
+    if [ -z "$(native_host_keys)" ]; then
+        ensure_host_key ed25519 "$ETC/ssh_host_ed25519_key" || return 1
+    fi
+    write_host_keys ""
+    write_strict
+
+    policy=standalone
+    if [ -r "$NATIVE_CONFIG" ]; then
+        write_policy_native
+        if error=$("$SSHD" -t -f "$CONFIG" 2>&1); then
+            policy=native
+        else
+            warn "OpenSSH 10.6 does not accept $NATIVE_CONFIG as it is:"
+            printf '%s\n' "$error" | sed 's/^/    /' >&2
+            warn "sshd-pq falls back to its own rules (public keys only) until that is fixed"
+        fi
+    fi
+    if [ "$policy" = native ]; then
+        # A HostKey line in /etc/ssh/sshd_config reaches sshd-pq through the
+        # Include; list no key twice.
+        twice=$("$SSHD" -T -f "$CONFIG" 2>/dev/null |
+            awk 'tolower($1) == "hostkey" { print $2 }' | sort | uniq -d | paste -sd' ' -)
+        [ -n "$twice" ] && write_host_keys "$twice"
+    else
+        write_policy_standalone
+    fi
+    state_set policy "$policy"
+
+    if ! error=$("$SSHD" -t -f "$CONFIG" 2>&1); then
+        warn "the sshd-pq configuration is not valid:"
+        printf '%s\n' "$error" | sed 's/^/    /' >&2
+        return 1
+    fi
+    return 0
+}
+
+reload_server() {
+    have_systemd || return 0
+    if systemctl is-active --quiet "$UNIT"; then
+        systemctl reload "$UNIT"
+    fi
+}
+
+# Ports sshd-pq binds once "-p" is dropped: those of the distribution's sshd.
+main_ports() {
+    "$SSHD" -T -f "$CONFIG" 2>/dev/null |
+        awk 'tolower($1) == "port" { print $2 }' | sort -un | paste -sd' ' -
+}
+
+# Which sshd does this shell hang off: "pq", "native" or "none" (a console).
+login_came_through() {
+    pid=$$
+    while [ -n "$pid" ] && [ "$pid" -gt 1 ]; do
+        exe=$(readlink "/proc/$pid/exe" 2>/dev/null)
+        case "$exe" in
+            "$PREFIX"/*) echo pq; return ;;
+            */sshd | */sshd-session | */sshd-auth) echo native; return ;;
+        esac
+        pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+    done
+    echo none
+}
+
+stop_rollback_timer() {
+    systemctl stop "$ROLLBACK.timer" >/dev/null 2>&1
+    systemctl reset-failed "$ROLLBACK.service" "$ROLLBACK.timer" >/dev/null 2>&1
+    return 0
+}
+
+# Back to the side port and the distribution's sshd. Runs to the end even
+# when a step fails: the worst outcome of a rollback must be "sshd-pq is
+# down", never "nothing listens on port 22".
+do_off() {
+    rm -f "$TRIAL_ENV"
+    # Without the file the unit's built-in side port applies, so a write that
+    # fails (a full disk) still frees the main ports.
+    printf 'SSHD_PQ_OPTS="-p %s"\n' "$SIDE_PORT" | write_file "$PORT_ENV" || rm -f "$PORT_ENV"
+    systemctl reset-failed "$UNIT" >/dev/null 2>&1
+    systemctl restart "$UNIT" ||
+        warn "sshd-pq did not come back on port $SIDE_PORT: journalctl -u sshd-pq"
+    if [ "$(state_get marker)" = ours ]; then
+        rm -f "$NATIVE_STOP_MARKER"
+        state_set marker none
+    fi
+    for unit in $(state_get native_enabled); do
+        systemctl enable --quiet "$unit" || warn "could not enable $unit"
+    done
+    for unit in $(state_get native_active); do
+        systemctl start "$unit" || warn "could not start $unit"
+    done
+    state_set server side
+}
+
+cmd_on() {
+    need_root on
+    have_systemd || die "this needs systemd"
+    seconds=$TRIAL_SECONDS
+    force=0
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --timeout)
+                [ "$#" -ge 2 ] || die "--timeout needs seconds"
+                seconds=$2
+                shift 2
+                ;;
+            --force) force=1; shift ;;
+            *) die "unknown option for on: $1" ;;
+        esac
+    done
+    case "$seconds" in '' | *[!0-9]*) die "--timeout takes whole seconds" ;; esac
+    [ "$seconds" -ge 10 ] || die "--timeout below 10 seconds leaves no time to test"
+
+    case "$(server_state)" in
+        main) say "sshd-pq already serves the distribution's ports."; return 0 ;;
+        trial) die "a trial is running: \"ssh-pq-switch confirm\" keeps it, \"ssh-pq-switch off\" ends it" ;;
+    esac
+
+    refresh || die "not switching"
+    if [ -r "$NATIVE_CONFIG" ] && [ "$(state_get policy)" != native ] && [ "$force" -eq 0 ]; then
+        die "sshd-pq cannot follow $NATIVE_CONFIG (see above), so logins would not behave as they do now. Fix that, or pass --force to switch with public keys only."
+    fi
+    if [ -x "$NATIVE_SSHD" ] && "$NATIVE_SSHD" -T 2>/dev/null | grep -qix 'gssapiauthentication yes'; then
+        if [ "$force" -eq 0 ]; then
+            die "the distribution's sshd accepts Kerberos (GSSAPIAuthentication yes) and this build has no Kerberos. Pass --force if nobody logs in that way."
+        fi
+    fi
+    ports=$(main_ports)
+    [ -n "$ports" ] || die "could not read the ports from the configuration"
+
+    enabled=
+    active=
+    for unit in $(native_units); do
+        [ "$(systemctl is-enabled "$unit" 2>/dev/null)" = enabled ] && enabled="$enabled $unit"
+        systemctl is-active --quiet "$unit" && active="$active $unit"
+    done
+    state_set native_enabled "${enabled# }"
+    state_set native_active "${active# }"
+
+    # Arm the way back before touching anything; it runs in systemd, so it
+    # does not depend on this terminal staying connected.
+    stop_rollback_timer
+    systemd-run --quiet --unit="$ROLLBACK" --on-active="${seconds}s" \
+        --timer-property=AccuracySec=1s \
+        --description="Undo an unconfirmed ssh-pq-switch on" \
+        /usr/sbin/ssh-pq-switch off --rollback ||
+        die "could not arm the automatic rollback; nothing was changed"
+
+    mkdir -p "$RUN_DIR"
+    printf 'SSHD_PQ_OPTS=\n' | write_file "$TRIAL_ENV"
+    state_set server trial
+    state_set trial_until "$(($(date +%s) + seconds))"
+
+    for unit in $(native_units); do
+        systemctl stop "$unit" 2>/dev/null
+    done
+    if ! systemctl restart "$UNIT" || ! systemctl is-active --quiet "$UNIT"; then
+        warn "sshd-pq did not start on port $ports; going back now"
+        stop_rollback_timer
+        do_off
+        exit 1
+    fi
+
+    cat <<EOF
+sshd-pq now serves port $ports. The distribution's sshd is stopped.
+
+This terminal stays connected. Open a NEW one, log in to this machine as
+usual, and in that new login run:
+
+    sudo ssh-pq-switch confirm
+
+Without it, everything goes back by itself in $seconds seconds (or at a reboot).
+EOF
+}
+
+cmd_confirm() {
+    need_root confirm
+    force=0
+    [ "${1:-}" = --force ] && force=1
+    [ "$(server_state)" = trial ] || die "there is no trial to confirm (state: $(server_state))"
+    if [ "$force" -eq 0 ] && [ "$(login_came_through)" = native ]; then
+        die "this login came in through the old sshd, so it proves nothing about the new one. Log in again in a new terminal and confirm there (or pass --force)."
+    fi
+    stop_rollback_timer
+    printf 'SSHD_PQ_OPTS=\n' | write_file "$PORT_ENV"
+    rm -f "$TRIAL_ENV"
+    for unit in $(state_get native_enabled); do
+        systemctl disable --quiet "$unit" || warn "could not disable $unit"
+    done
+    if [ -d /etc/ssh ] && [ ! -e "$NATIVE_STOP_MARKER" ]; then
+        echo "Put here by ssh-pq-switch confirm; \"ssh-pq-switch off\" removes it." > "$NATIVE_STOP_MARKER"
+        state_set marker ours
+    fi
+    state_set server main
+    say "Kept: sshd-pq serves port $(main_ports) from now on, also after a reboot."
+    say "\"ssh-pq-switch off\" brings the distribution's sshd back."
+}
+
+cmd_off() {
+    need_root off
+    have_systemd || die "this needs systemd"
+    rollback=0
+    [ "${1:-}" = --rollback ] && rollback=1
+    if [ "$(server_state)" = side ]; then
+        say "sshd-pq is on its side port $SIDE_PORT; the distribution's sshd was not touched."
+        return 0
+    fi
+    # Called by the timer, its unit ends by itself; stopping it here would
+    # kill this very process.
+    [ "$rollback" -eq 1 ] || stop_rollback_timer
+    do_off
+    say "The distribution's sshd is back; sshd-pq listens on port $SIDE_PORT."
+}
+
+cmd_strict() {
+    need_root strict
+    mode=${1:-}
+    force=0
+    [ "${2:-}" = --force ] && force=1
+    case "$mode" in
+        off | kex | full) ;;
+        *) die "strict takes off, kex or full" ;;
+    esac
+    if [ "$mode" = full ] && [ "$force" -eq 0 ]; then
+        user=${SUDO_USER:-root}
+        home=$(getent passwd "$user" | cut -d: -f6)
+        if ! grep -qs '^[^#]*ssh-mldsa44-ed25519' "$home/.ssh/authorized_keys" \
+            "$home/.ssh/authorized_keys2"; then
+            die "$user has no ML-DSA key in $home/.ssh/authorized_keys and would be locked out of sshd-pq. Make one (ssh-keygen-pq -t mldsa44-ed25519), install it, then try again (or pass --force)."
+        fi
+    fi
+    previous=$(state_get strict)
+    state_set strict "$mode"
+    if ! refresh; then
+        state_set strict "${previous:-off}"
+        refresh
+        die "strict mode left as it was"
+    fi
+    reload_server
+    case "$mode" in
+        off) say "strict off: post-quantum key exchange is preferred, older clients still connect." ;;
+        kex) say "strict kex: sshd-pq accepts only $PQ_KEX" ;;
+        full) say "strict full: post-quantum key exchange and ML-DSA hybrid keys only." ;;
+    esac
+}
+
+cmd_client() {
+    need_root client
+    case "${1:-}" in
+        on)
+            mkdir -p "$LOCAL_BIN"
+            for tool in $CLIENT_TOOLS; do
+                link=$LOCAL_BIN/$tool
+                target=$PREFIX/bin/$tool
+                if [ -L "$link" ] && [ "$(readlink "$link")" = "$target" ]; then
+                    continue
+                fi
+                if [ -e "$link" ] || [ -L "$link" ]; then
+                    warn "$link exists and is not ours; left alone"
+                    continue
+                fi
+                ln -s "$target" "$link"
+            done
+            say "ssh, scp, sftp, ssh-keygen, ssh-keyscan, ssh-add and ssh-agent now run the new versions"
+            say "for every shell that has $LOCAL_BIN before /usr/bin (open a new shell, or: hash -r)."
+            say "The distribution's tools stay in /usr/bin."
+            ;;
+        off)
+            for tool in $CLIENT_TOOLS; do
+                link=$LOCAL_BIN/$tool
+                if [ -L "$link" ] && [ "$(readlink "$link")" = "$PREFIX/bin/$tool" ]; then
+                    rm -f "$link"
+                fi
+            done
+            say "ssh and its companions are the distribution's again (open a new shell, or: hash -r)."
+            ;;
+        *) die "client takes on or off" ;;
+    esac
+}
+
+cmd_status() {
+    version=$("$SSHD" -V 2>&1 | head -n 1)
+    say "openssh-pq:  $version"
+    native=
+    if command -v dpkg-query >/dev/null 2>&1; then
+        native=$(dpkg-query -W -f='${Version}' openssh-server 2>/dev/null)
+    fi
+    say "distro sshd: ${native:-not installed}"
+
+    ports=
+    [ "$(id -u)" -eq 0 ] && ports=$(main_ports)
+    ports=${ports:-22}
+    case "$(server_state)" in
+        side)
+            say "server:      side by side. sshd-pq on port $SIDE_PORT, the distribution's sshd on port $ports"
+            ;;
+        trial)
+            until=$(state_get trial_until)
+            left=$((${until:-0} - $(date +%s)))
+            [ "$left" -lt 0 ] && left=0
+            say "server:      trial. sshd-pq on port $ports, the distribution's sshd stopped"
+            say "             goes back in ${left}s unless you run: ssh-pq-switch confirm"
+            ;;
+        main)
+            say "server:      switched. sshd-pq on port $ports, the distribution's sshd stopped and disabled"
+            ;;
+    esac
+    if have_systemd; then
+        say "service:     sshd-pq.service is $(systemctl is-active "$UNIT" 2>/dev/null)"
+    fi
+    case "$(state_get policy)" in
+        native) say "logins:      as in $NATIVE_CONFIG" ;;
+        *) say "logins:      own rules, public keys only" ;;
+    esac
+    case "$(state_get strict)" in
+        kex) say "strict:      kex (post-quantum key exchange only)" ;;
+        full) say "strict:      full (post-quantum key exchange and ML-DSA hybrid keys only)" ;;
+        *) say "strict:      off (post-quantum preferred, older clients still connect)" ;;
+    esac
+    if [ -L "$LOCAL_BIN/ssh" ] && [ "$(readlink "$LOCAL_BIN/ssh")" = "$PREFIX/bin/ssh" ]; then
+        say "client:      ssh is the new one ($LOCAL_BIN/ssh)"
+    else
+        say "client:      ssh is the distribution's; the new one is ssh-pq"
+    fi
+}
+
+command=${1:-}
+[ "$#" -gt 0 ] && shift
+case "$command" in
+    status) cmd_status ;;
+    on) cmd_on "$@" ;;
+    confirm) cmd_confirm "$@" ;;
+    off) cmd_off "$@" ;;
+    strict) cmd_strict "$@" ;;
+    client) cmd_client "$@" ;;
+    refresh)
+        need_root refresh
+        refresh || exit 1
+        reload_server
+        ;;
+    -h | --help | help) usage ;;
+    '') usage >&2; exit 2 ;;
+    *) warn "unknown command: $command"; usage >&2; exit 2 ;;
+esac

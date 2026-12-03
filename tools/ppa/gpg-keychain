@@ -1,0 +1,9 @@
+#!/bin/sh
+# gpg-keychain: gpg for "dpkg-buildpackage --sign-command" on macOS; the signing key's passphrase goes from the login Keychain to gpg through a pipe, never through a file or the command line.
+set -eu
+SERVICE=${PPA_KEYCHAIN_SERVICE:-openssh-pq PPA signing key (GnuPG)}
+# gpg reads the passphrase on descriptor 3 and keeps the caller's stdin.
+{
+    security find-generic-password -s "$SERVICE" -w |
+        gpg --batch --pinentry-mode loopback --passphrase-fd 3 "$@" 3<&0 0<&4 4<&-
+} 4<&0

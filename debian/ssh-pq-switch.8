@@ -1,0 +1,94 @@
+.TH SSH-PQ-SWITCH 8 "December 2026" "openssh-pq" "System Administration"
+.SH NAME
+ssh-pq-switch \- move sshd-pq onto the distribution sshd's ports and back
+.SH SYNOPSIS
+.B ssh-pq-switch
+.RB { status | on | confirm | off | strict | client | refresh }
+.RI [ arguments ]
+.SH DESCRIPTION
+The openssh-pq package installs OpenSSH 10.6 next to the distribution's own.
+Its server,
+.BR sshd-pq (8),
+starts on TCP port 4422, follows the access rules of
+.I /etc/ssh/sshd_config
+and presents the machine's existing host keys together with a new hybrid
+ML-DSA-44 with Ed25519 one.
+.B ssh-pq-switch
+changes which server answers on the usual ports, how strict sshd-pq is about
+algorithms, and which client tools a shell finds first.
+Logged-in sessions survive every command.
+.SH COMMANDS
+.TP
+.B status
+Print which server holds which port, the login rules in force, the strict
+mode and which ssh comes first in PATH.
+.TP
+.BR on " [" \-\-timeout " \fIseconds\fR] [" \-\-force ]
+Stop the distribution's sshd and let sshd-pq take its ports. A systemd timer
+undoes this after
+.I seconds
+(300 by default) unless
+.B confirm
+is given, and so does a reboot. The switch is refused when sshd-pq cannot
+follow
+.I /etc/ssh/sshd_config
+or when Kerberos logins are enabled there;
+.B \-\-force
+overrides both.
+.TP
+.BR confirm " [" \-\-force ]
+Keep the switch: the distribution's sshd is disabled, the marker
+.I /etc/ssh/sshd_not_to_be_run
+keeps other units from starting it, and sshd-pq keeps the ports across
+reboots. It must be run from a login that came in through
+sshd-pq, which is the proof that logging in still works.
+.TP
+.B off
+Give the ports back to the distribution's sshd and return sshd-pq to its side
+port. Removing the package does this first, and systemd does it when sshd-pq
+fails to start five times in two minutes.
+.TP
+.BR strict " " off | kex | full " [" \-\-force ]
+.B kex
+makes sshd-pq refuse every key exchange that is not post-quantum
+(mlkem768x25519-sha256, sntrup761x25519-sha512).
+.B full
+also restricts host and user keys to ssh-mldsa44-ed25519, and is refused
+while the calling user has no such key in authorized_keys.
+.B off
+is the default: post-quantum key exchange is preferred, older clients still
+connect.
+.TP
+.BR client " " on | off
+Create, or remove, links in
+.I /usr/local/bin
+so that ssh, scp, sftp, ssh-keygen, ssh-keyscan, ssh-add and ssh-agent run
+the new versions. The distribution's tools in
+.I /usr/bin
+are not touched.
+.TP
+.B refresh
+Rebuild
+.I /etc/ssh-pq/generated
+after
+.I /etc/ssh/sshd_config
+changed, and reload sshd-pq.
+.SH FILES
+.TP
+.I /etc/ssh-pq/sshd_config
+Server configuration. Local settings go in
+.IR /etc/ssh-pq/sshd_config.d/*.conf .
+.TP
+.I /etc/ssh-pq/generated/
+Host keys, strict mode and the Include of the distribution's configuration,
+written by this command.
+.TP
+.I /etc/ssh-pq/switch.conf
+Optional shell assignments: SIDE_PORT (4422) and TRIAL_SECONDS (300).
+.TP
+.I /var/lib/openssh-pq/state
+What the switch did, so that it can be undone.
+.SH SEE ALSO
+.BR sshd-pq (8),
+.BR ssh-pq (1),
+.BR ssh-keygen-pq (1)

@@ -1,0 +1,31 @@
+[Unit]
+Description=OpenSSH 10.6 server with post-quantum algorithms (openssh-pq)
+Documentation=man:ssh-pq-switch(8) man:sshd-pq(8)
+After=network.target
+ConditionPathExists=/etc/ssh-pq/sshd_config
+# Five failed starts in two minutes and the unit gives up. If it held the
+# distribution sshd's ports at that point, the fallback hands them back, so
+# a configuration that OpenSSH 10.6 rejects cannot leave port 22 unanswered.
+StartLimitIntervalSec=120
+StartLimitBurst=5
+OnFailure=ssh-pq-switch-fallback.service
+
+[Service]
+Type=notify
+# The side port, unless one of the two files below says otherwise. The first
+# is the lasting choice of "ssh-pq-switch on" once confirmed; the second
+# exists only during an unconfirmed trial and is gone after a reboot.
+Environment="SSHD_PQ_OPTS=-p 4422"
+EnvironmentFile=-/etc/ssh-pq/sshd-pq.env
+EnvironmentFile=-/run/sshd-pq/trial.env
+ExecStartPre=/usr/sbin/sshd-pq -t -f /etc/ssh-pq/sshd_config
+ExecStart=/usr/sbin/sshd-pq -D -e -f /etc/ssh-pq/sshd_config $SSHD_PQ_OPTS
+ExecReload=/usr/sbin/sshd-pq -t -f /etc/ssh-pq/sshd_config
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5s
+# Only the listener: sessions that are logged in outlive a restart.
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target
