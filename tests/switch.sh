@@ -93,9 +93,16 @@ units() {
 
 # Every file under /etc/ssh with its mode, owner and content hash. The switch
 # must leave all of it alone; its one addition, the marker that confirm sets,
-# is checked on its own.
+# is checked on its own. Left out are the copies dpkg and ucf put next to a
+# configuration file when a package of the distribution is upgraded: phase2
+# reinstalls openssh-server, and where the image's sshd_config differs from
+# the packaged one (Debian 13 amd64 cloud image) that writes
+# sshd_config.ucf-dist. sshd_config itself is still compared.
 etc_ssh() {
-    find /etc/ssh -type f ! -name sshd_not_to_be_run | sort | while IFS= read -r file; do
+    find /etc/ssh -type f ! -name sshd_not_to_be_run \
+        ! -name '*.ucf-dist' ! -name '*.ucf-old' ! -name '*.ucf-new' \
+        ! -name '*.dpkg-dist' ! -name '*.dpkg-old' ! -name '*.dpkg-new' |
+        sort | while IFS= read -r file; do
         printf '%s %s\n' "$(stat -c '%a %U:%G' "$file")" "$(sha256sum "$file")"
     done
 }
