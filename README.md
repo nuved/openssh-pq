@@ -185,4 +185,4 @@ The packaging key stays on the maintainer's machine; no copy of it sits in GitHu
 
 The idea and the first shape of the packaging come from [johannestaas/openssh-pq](https://github.com/johannestaas/openssh-pq), which packages the same OpenSSH as a post-quantum-only server on its own port. This one aims at a different job: carrying an existing server and its users over without anyone noticing.
 
-The packaging is BSD-2-Clause. OpenSSH keeps its own licences; the complete upstream notices are installed as `/usr/share/doc/openssh-pq/LICENCE.OpenSSH`.
+Everything in this repository is under the 2-clause BSD licence (`LICENSE`), the same licence OpenSSH's own `LICENCE` file names for most of its code; Johan Nestaas holds copyright on the parts that started in his repository. OpenSSH itself isn't copied here: the build downloads the release tarball, and the package installs its complete licence notices as `/usr/share/doc/openssh-pq/LICENCE.OpenSSH`.
