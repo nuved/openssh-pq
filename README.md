@@ -204,7 +204,7 @@ After changing `/etc/ssh/sshd_config` or a file in `/etc/ssh/sshd_config.d`, run
 ```bash
 sudo apt install build-essential debhelper devscripts fakeroot pkg-config \
   libssl-dev libpam0g-dev zlib1g-dev libfido2-dev libcbor-dev libcrypt-dev \
-  libedit-dev curl ca-certificates gnupg
+  libedit-dev curl ca-certificates gnupg gpgv
 scripts/build.sh                  # for the release you are on
 sudo apt install ./artifacts/*/openssh-pq_*_$(dpkg --print-architecture).deb
 ```

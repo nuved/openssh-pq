@@ -198,7 +198,7 @@ cmd_test() {
         sudo -E apt-get -o DPkg::Lock::Timeout=900 install -y -q --no-install-recommends \
             build-essential debhelper devscripts fakeroot pkg-config libssl-dev libpam0g-dev \
             zlib1g-dev libfido2-dev libcbor-dev libcrypt-dev libedit-dev curl ca-certificates \
-            gnupg lintian sshpass >/dev/null
+            gnupg gpgv lintian sshpass >/dev/null
         cd src
         scripts/build.sh > build.log 2>&1 || { tail -n 60 build.log; exit 1; }
         tail -n 12 build.log'

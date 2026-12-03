@@ -54,7 +54,7 @@ jobs:
               apt-get install -y -q --no-install-recommends \
                 build-essential debhelper devscripts fakeroot pkg-config \
                 libssl-dev libpam0g-dev zlib1g-dev libfido2-dev libcbor-dev \
-                libcrypt-dev libedit-dev curl ca-certificates gnupg lintian \
+                libcrypt-dev libedit-dev curl ca-certificates gnupg gpgv lintian \
                 openssh-server openssh-client
               scripts/build.sh ${{ matrix.series }}
               lintian --fail-on error artifacts/${{ matrix.series }}/*.changes
