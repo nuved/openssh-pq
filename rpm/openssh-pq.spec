@@ -70,7 +70,9 @@ first in PATH.
 %set_build_flags
 # The search paths are those the distribution's sshd gives a session, read
 # from a login on Rocky Linux 9.9, so a command run over sshd-pq finds what
-# it found before.
+# it found before. The man pages are installed as they are written (mdoc):
+# left to itself, configure picks preformatted ones where the build machine
+# has no nroff, as a minimal container has not.
 ./configure \
     --prefix=%{pq_prefix} \
     --sysconfdir=%{pq_etc} \
@@ -85,6 +87,7 @@ first in PATH.
     --with-security-key-builtin \
     --with-libedit \
     --with-xauth=/usr/bin/xauth \
+    --with-mantype=doc \
     --with-default-path=/usr/local/bin:/usr/bin:/usr/local/sbin:/usr/sbin \
     --with-superuser-path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin \
     --disable-strip
