@@ -91,6 +91,22 @@ units() {
     echo
 }
 
+# Every file under /etc/ssh with its mode, owner and content hash. The switch
+# must leave all of it alone; its one addition, the marker that confirm sets,
+# is checked on its own.
+etc_ssh() {
+    find /etc/ssh -type f ! -name sshd_not_to_be_run | sort | while IFS= read -r file; do
+        printf '%s %s\n' "$(stat -c '%a %U:%G' "$file")" "$(sha256sum "$file")"
+    done
+}
+expect_etc_ssh_untouched() {
+    if ! etc_ssh | diff "$DIR/etc_ssh_before" - > "$DIR/etc_ssh.diff"; then
+        cat "$DIR/etc_ssh.diff" >&2
+        fail "/etc/ssh changed ($1)"
+    fi
+    echo "ok   /etc/ssh is byte for byte as at the start ($1, $(wc -l < "$DIR/etc_ssh_before") files)"
+}
+
 case "$PHASE" in
 phase1)
     step "Prepare: an account as it would exist already, password logins allowed"
@@ -113,6 +129,8 @@ phase1)
     echo "distribution sshd: $(native_version)"
     echo "units before:      $(units)"
     units > "$DIR/units_before"
+    etc_ssh > "$DIR/etc_ssh_before"
+    [ -s "$DIR/etc_ssh_before" ] || fail "found no files under /etc/ssh"
 
     step "Side by side"
     expect_state "side by side"
@@ -189,6 +207,7 @@ phase2)
 phase3)
     step "The confirmed switch survives a reboot"
     expect_state switched
+    expect_etc_ssh_untouched "while sshd-pq serves port 22"
     expect_banner 22 OpenSSH_10.6
     expect_logins 22 "sshd-pq on port 22 after reboot"
 
@@ -230,6 +249,7 @@ phase3)
     [ "$(units)" = "$(cat "$DIR/units_before")" ] || fail "units differ from the start: $(units)"
     echo "ok   units as at the start: $(units)"
     [ ! -e /etc/ssh/sshd_not_to_be_run ] || fail "off left the sshd_not_to_be_run marker behind"
+    expect_etc_ssh_untouched "after trial, rollbacks, confirm, reboots, fallback and off"
 
     step "Removing the package while switched hands port 22 back first"
     ssh-pq-switch on --timeout 600
@@ -241,6 +261,7 @@ phase3)
     [ "$(units)" = "$(cat "$DIR/units_before")" ] || fail "units differ from the start: $(units)"
     [ ! -e /usr/local/bin/ssh ] || fail "/usr/local/bin/ssh was left behind"
     [ ! -e /etc/ssh/sshd_not_to_be_run ] || fail "removal left the sshd_not_to_be_run marker behind"
+    expect_etc_ssh_untouched "after removing the package"
 
     rm -f /etc/ssh/sshd_config.d/00-pqtest.conf /etc/sudoers.d/pqtest
     echo "phase3 passed"
