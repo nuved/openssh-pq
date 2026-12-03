@@ -32,15 +32,17 @@ undoes this after
 is given, and so does a reboot. The switch is refused when sshd-pq cannot
 follow
 .I /etc/ssh/sshd_config
-or when Kerberos logins are enabled there;
+or when Kerberos logins are enabled there and this build has no Kerberos
+(the Debian and Ubuntu packages have none);
 .B \-\-force
 overrides both.
 .TP
 .BR confirm " [" \-\-force ]
 Keep the switch: the distribution's sshd is disabled, the marker
 .I /etc/ssh/sshd_not_to_be_run
-keeps other units from starting it, and sshd-pq keeps the ports across
-reboots. It must be run from a login that came in through
+keeps other units from starting it (Debian's units honour that file by
+themselves, Red Hat's through a drop-in of this package), and sshd-pq keeps
+the ports across reboots. It must be run from a login that came in through
 sshd-pq, which is the proof that logging in still works.
 .TP
 .B off
@@ -71,7 +73,10 @@ are not touched.
 Run this after changing
 .I /etc/ssh/sshd_config
 or a file in
-.IR /etc/ssh/sshd_config.d :
+.IR /etc/ssh/sshd_config.d ,
+or after
+.BR update-crypto-policies (8)
+on the Red Hat family:
 sshd-pq and, where it runs, the distribution's sshd read the settings again.
 Each is checked first and left as it runs if its settings are not valid.
 .B status
@@ -91,13 +96,32 @@ Server configuration. Local settings go in
 .TP
 .I /etc/ssh-pq/generated/
 Host keys, strict mode and the Include of the distribution's configuration,
-written by this command.
+written by this command. Two more things appear only where they are needed.
+.I native/
+is a copy of the distribution's settings files without the keywords that its
+own sshd knows and OpenSSH 10.6 does not (Red Hat's GSSAPIKexAlgorithms);
+.B status
+names them.
+.I 30-algorithms.conf
+puts the post-quantum algorithms in front of algorithm lists that the
+settings name without them, as Red Hat's crypto policy does.
 .TP
 .I /etc/ssh-pq/switch.conf
 Optional shell assignments: SIDE_PORT (4422) and TRIAL_SECONDS (300).
 .TP
 .I /var/lib/openssh-pq/state
 What the switch did, so that it can be undone.
+.SH SELINUX AND FIREWALLS
+On the Red Hat family the package gives
+.I /opt/openssh-pq/sbin/sshd
+the type sshd_exec_t, the host keys in
+.I /etc/ssh-pq
+the type sshd_key_t and TCP port 4422 the type ssh_port_t, and removes those
+rules when it is removed. A different SIDE_PORT needs its own rule:
+.B semanage port \-a \-t ssh_port_t \-p tcp
+.IR port .
+No firewall is touched: where firewalld or another one runs, port 4422 has
+to be opened there before the side server can be reached.
 .SH SEE ALSO
 .BR sshd-pq (8),
 .BR ssh-pq (1),

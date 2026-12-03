@@ -126,7 +126,12 @@ ensure_host_key() {
     # $1 type, $2 path
     [ -s "$2" ] && return 0
     (umask 077 && "$PREFIX/bin/ssh-keygen" -q -t "$1" -N '' -f "$2") || return 1
-    chmod 0600 "$2" && chmod 0644 "$2.pub"
+    chmod 0600 "$2" && chmod 0644 "$2.pub" || return 1
+    # Under SELinux the key gets the type the package registered for it.
+    if command -v restorecon >/dev/null 2>&1; then
+        restorecon "$2" "$2.pub" 2>/dev/null
+    fi
+    return 0
 }
 
 # "sshd -T" spells its keywords in lowercase in older releases and as written
@@ -246,6 +251,13 @@ mirror_native() {
     done
 }
 
+# Does the distribution's own sshd accept its settings? Only then is a keyword
+# that OpenSSH 10.6 rejects one of the distribution's own and not a typing
+# mistake, which must stay an error.
+native_accepts() {
+    [ -x "$NATIVE_SSHD" ] && "$NATIVE_SSHD" -t -f "$NATIVE_CONFIG" >/dev/null 2>&1
+}
+
 # Comment out, in the copies, every line "sshd -t" calls a bad configuration
 # option, until it finds none. Returns 0 when the configuration then passes;
 # the keywords left out are in $left_out.
@@ -341,7 +353,7 @@ refresh() {
             policy=native
             rm -rf "$MIRROR"
         elif printf '%s\n' "$error" | grep -q 'Bad configuration option' &&
-            mirror_native && write_policy_native "$MIRROR$NATIVE_CONFIG" && filter_mirror; then
+            native_accepts && mirror_native && write_policy_native "$MIRROR$NATIVE_CONFIG" && filter_mirror; then
             # Keywords of the distribution's own sshd: sshd-pq reads the
             # settings without them.
             policy=native
@@ -535,6 +547,11 @@ cmd_on() {
         exit 1
     fi
 
+    left_out=$(state_get left_out)
+    if [ -n "$left_out" ]; then
+        say "sshd-pq reads $NATIVE_CONFIG without the keywords OpenSSH 10.6 does not know: $left_out"
+        say ""
+    fi
     cat <<EOF
 sshd-pq now serves port $ports. The distribution's sshd is stopped.
 

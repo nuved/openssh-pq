@@ -1,0 +1,8 @@
+# Red Hat's crypto policy, read below through /etc/ssh/ssh_config.d, uses one
+# keyword of Red Hat's own ssh and names key exchange and key algorithms
+# without the post-quantum ones. The first value read wins, so these lines
+# come first: the post-quantum ones in front of OpenSSH 10.6's own lists.
+IgnoreUnknown GSSAPIKexAlgorithms
+KexAlgorithms ^mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com
+PubkeyAcceptedAlgorithms ^ssh-mldsa44-ed25519,ssh-mldsa44-ed25519-cert
+

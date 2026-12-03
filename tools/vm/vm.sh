@@ -1,5 +1,5 @@
 #!/bin/sh
-# vm.sh: boot one throwaway Ubuntu or Debian cloud image under QEMU, build the package inside it and run tests/integration.sh and tests/switch.sh against the release's own sshd.
+# vm.sh: boot one throwaway Ubuntu, Debian, Rocky Linux or AlmaLinux cloud image under QEMU, build the package inside it and run tests/integration.sh and tests/switch.sh against the release's own sshd.
 #
 # Written for and run on an Apple Silicon Mac (brew install qemu). arm64
 # guests use the hypervisor; amd64 guests are emulated in software, which is
@@ -9,6 +9,7 @@
 #   tools/vm/vm.sh test jammy amd64      # the same, emulated
 #   tools/vm/vm.sh test trixie           # Debian 13 (also: bookworm)
 #   tools/vm/vm.sh test stonking         # Ubuntu 26.10, the interim release
+#   tools/vm/vm.sh test rocky9           # Rocky Linux 9, an RPM (also: rocky10, alma9, alma10)
 #   tools/vm/vm.sh up resolute           # just boot it
 #   tools/vm/vm.sh retest                # tests again in the VM a failed run left up
 #   tools/vm/vm.sh ssh [command...]      # into the VM that is up
@@ -73,6 +74,11 @@ image_source() {
             ;;
         *) die "series: jammy, noble, resolute, stonking, bookworm, trixie, rocky9, rocky10, alma9 or alma10" ;;
     esac
+}
+
+# Which package the series gets: the Red Hat family an RPM, the rest a .deb.
+package_format() {
+    case "$1" in rocky* | alma*) echo rpm ;; *) echo deb ;; esac
 }
 
 # What the RPM world calls our two architectures.
@@ -208,6 +214,22 @@ cmd_test() {
 
     say "Build in the VM"
     push_source
+    if [ "$(package_format "$series")" = rpm ]; then
+        # crb: libedit-devel and libfido2-devel live there.
+        vssh 'set -e
+            sudo dnf -y -q install dnf-plugins-core >/dev/null
+            sudo dnf config-manager --set-enabled crb
+            sudo dnf -y -q builddep src/rpm/openssh-pq.spec >/dev/null
+            sudo dnf -y -q install rpm-build gnupg2 curl tar sshpass >/dev/null
+            cd src
+            scripts/build-rpm.sh > build.log 2>&1 || { tail -n 60 build.log; exit 1; }
+            tail -n 6 build.log'
+        vssh 'tar -C src/artifacts -cf - .' | tar -xf - -C "$out"
+        run_tests "$series" "$arch"
+        say "PASSED: $series $arch. Packages: $out"
+        cmd_down
+        return 0
+    fi
     vssh 'set -e
         export DEBIAN_FRONTEND=noninteractive
         sudo -E apt-get -o DPkg::Lock::Timeout=900 update -q >/dev/null
@@ -235,8 +257,14 @@ run_tests() {
     trial=40
     [ "$arch" = "$(host_arch)" ] || trial=180
 
+    if [ "$(package_format "$series")" = rpm ]; then
+        # Not the -debuginfo and -debugsource packages beside it.
+        package="artifacts/el*/openssh-pq-[0-9]*.$(rpm_arch "$arch").rpm"
+    else
+        package="artifacts/$series/openssh-pq_*_$arch.deb"
+    fi
     say "tests/integration.sh"
-    vssh "cd src && sudo tests/integration.sh artifacts/$series/openssh-pq_*_$arch.deb"
+    vssh "cd src && sudo tests/integration.sh $package"
 
     say "tests/switch.sh phase1"
     vssh "cd src && sudo PQ_TEST_TRIAL=$trial tests/switch.sh phase1"
@@ -252,7 +280,12 @@ run_tests() {
 cmd_retest() {
     name=$(cat "$RUN/name")
     push_source
-    vssh 'sudo DEBIAN_FRONTEND=noninteractive apt-get purge -y -q openssh-pq >/dev/null 2>&1; sudo userdel -r pqtest-int 2>/dev/null; true'
+    vssh 'if command -v apt-get >/dev/null 2>&1; then
+            sudo DEBIAN_FRONTEND=noninteractive apt-get purge -y -q openssh-pq >/dev/null 2>&1
+        else
+            sudo dnf -y -q remove openssh-pq >/dev/null 2>&1
+        fi
+        sudo userdel -r pqtest-int 2>/dev/null; true'
     run_tests "${name%-*}" "${name#*-}"
     say "PASSED: $name"
 }

@@ -1,5 +1,5 @@
 #!/bin/sh
-# install.sh: install openssh-pq on Ubuntu 22.04, 24.04, 26.04, 26.10 or Debian 12, 13 (amd64, arm64): from the PPA where it already serves this release, otherwise the signed package from the GitHub release.
+# install.sh: install openssh-pq on Ubuntu 22.04, 24.04, 26.04, 26.10, Debian 12, 13 or Rocky Linux, AlmaLinux, RHEL 9, 10 (amd64, arm64): from the PPA where it already serves this release, otherwise the signed package from the GitHub release.
 #
 #   curl -fsSL https://raw.githubusercontent.com/nuved/openssh-pq/main/deploy/install.sh | sudo sh
 #   sudo sh install.sh release      # insist on the GitHub release
@@ -29,13 +29,14 @@ from_ppa() {
     apt_get install -y -q openssh-pq
 }
 
-from_release() {
-    apt_get install -y -q gnupg
+# Download $package from the GitHub release into $work, and stop unless it
+# matches the SHA256SUMS that the packaging key signed.
+fetch_verified() {
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
-    deb=openssh-pq_$PQ_VERSION.$target.${PQ_REVISION}_$arch.deb
-    for file in "$deb" SHA256SUMS SHA256SUMS.asc; do
-        curl -fsSL -o "$work/$file" "$RELEASES/v$PQ_VERSION/$file"
+    for file in "$package" SHA256SUMS SHA256SUMS.asc; do
+        curl -fsSL -o "$work/$file" "$RELEASES/v$PQ_VERSION/$file" ||
+            die "could not download $file of release v$PQ_VERSION"
     done
     # Whatever the keyserver answers, only a signature by the key pinned
     # above is accepted.
@@ -46,15 +47,35 @@ from_release() {
         --verify "$work/SHA256SUMS.asc" "$work/SHA256SUMS" 2>/dev/null |
         grep -q "^\[GNUPG:\] VALIDSIG $KEY " ||
         die "SHA256SUMS is not signed by the openssh-pq packaging key; nothing was installed"
-    (cd "$work" && grep " $deb\$" SHA256SUMS | sha256sum -c - >/dev/null) ||
-        die "$deb does not match the signed SHA256SUMS; nothing was installed"
-    echo "install.sh: $deb matches SHA256SUMS, signed by $KEY"
-    apt_get install -y -q "$work/$deb"
+    (cd "$work" && grep " $package\$" SHA256SUMS | sha256sum -c - >/dev/null) ||
+        die "$package does not match the signed SHA256SUMS; nothing was installed"
+    echo "install.sh: $package matches SHA256SUMS, signed by $KEY"
+}
+
+from_release() {
+    if [ "$format" = rpm ]; then
+        # Only what is missing: a minimal image has curl-minimal, and asking
+        # for curl beside it is a conflict.
+        command -v curl >/dev/null 2>&1 || dnf -y -q install curl
+        command -v gpg >/dev/null 2>&1 || dnf -y -q install gnupg2
+        package=openssh-pq-$PQ_VERSION.$target.$arch.rpm
+        fetch_verified
+        dnf -y -q install "$work/$package"
+    else
+        apt_get install -y -q gnupg
+        package=openssh-pq_$PQ_VERSION.$target.${PQ_REVISION}_$arch.deb
+        fetch_verified
+        apt_get install -y -q "$work/$package"
+    fi
 }
 
 # Says plainly whether it worked, and fails when it did not.
 report() {
-    state=$(dpkg-query -W -f '${db:Status-Abbrev}${Version}' openssh-pq 2>/dev/null) || state=
+    if [ "$format" = rpm ]; then
+        state=$(rpm -q --qf 'ii %{VERSION}-%{RELEASE}' openssh-pq 2>/dev/null) || state=
+    else
+        state=$(dpkg-query -W -f '${db:Status-Abbrev}${Version}' openssh-pq 2>/dev/null) || state=
+    fi
     case "$state" in
         "ii "*) ;;
         *) die "openssh-pq is NOT installed; the messages above say why" ;;
@@ -83,21 +104,33 @@ main() {
     [ "$(id -u)" -eq 0 ] || die "run this as root (sudo)"
     # shellcheck source=/dev/null
     . /etc/os-release
+    format=deb
+    # Rocky Linux and AlmaLinux say 9.7 or 10.1; one package serves a whole major release.
     case "${ID:-}-${VERSION_ID:-}" in
         ubuntu-22.04 | ubuntu-24.04 | ubuntu-26.04 | ubuntu-26.10) target=ubuntu$VERSION_ID ;;
         debian-12 | debian-13) target=deb$VERSION_ID ;;
-        *) die "no package for ${PRETTY_NAME:-this system} (Ubuntu 22.04, 24.04, 26.04, 26.10; Debian 12, 13)" ;;
+        rocky-9 | rocky-9.* | almalinux-9 | almalinux-9.* | rhel-9 | rhel-9.*) format=rpm target=el9 ;;
+        rocky-10 | rocky-10.* | almalinux-10 | almalinux-10.* | rhel-10 | rhel-10.*) format=rpm target=el10 ;;
+        *) die "no package for ${PRETTY_NAME:-this system} (Ubuntu 22.04, 24.04, 26.04, 26.10; Debian 12, 13; Rocky Linux, AlmaLinux, RHEL 9, 10)" ;;
     esac
-    arch=$(dpkg --print-architecture)
-    case "$arch" in
-        amd64 | arm64) ;;
-        *) die "no package for $arch (amd64, arm64)" ;;
-    esac
-
-    echo "install.sh: ${PRETTY_NAME:-$ID $VERSION_ID}, $arch"
-    export DEBIAN_FRONTEND=noninteractive
-    apt_get update -q
-    apt_get install -y -q curl ca-certificates
+    if [ "$format" = rpm ]; then
+        arch=$(uname -m)
+        case "$arch" in
+            x86_64 | aarch64) ;;
+            *) die "no package for $arch (x86_64, aarch64)" ;;
+        esac
+        echo "install.sh: ${PRETTY_NAME:-$ID $VERSION_ID}, $arch"
+    else
+        arch=$(dpkg --print-architecture)
+        case "$arch" in
+            amd64 | arm64) ;;
+            *) die "no package for $arch (amd64, arm64)" ;;
+        esac
+        echo "install.sh: ${PRETTY_NAME:-$ID $VERSION_ID}, $arch"
+        export DEBIAN_FRONTEND=noninteractive
+        apt_get update -q
+        apt_get install -y -q curl ca-certificates
+    fi
 
     source=${1:-auto}
     if [ "$source" = auto ]; then

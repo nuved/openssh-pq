@@ -4,6 +4,7 @@
 # Only in a throwaway VM that has openssh-server and openssh-pq installed
 # (tools/vm/vm.sh runs it): it stops and starts the machine's sshd, adds an
 # account with a password and sudo, and at the end removes openssh-pq.
+# Ubuntu, Debian (apt, ssh.service) and the Red Hat family (dnf, sshd.service).
 #
 #   switch.sh phase1    side by side, a trial that times out, a trial left open
 #   (reboot)
@@ -25,6 +26,10 @@ NATIVE_BANNER=$DIR/native_banner
 # Seconds a trial lasts in this test; an emulated machine needs more.
 TRIAL=${PQ_TEST_TRIAL:-40}
 mkdir -p "$DIR"
+# The distribution's sshd: ssh.service on Debian and Ubuntu, sshd.service on
+# the Red Hat family.
+NATIVE=ssh
+systemctl cat ssh.service >/dev/null 2>&1 || NATIVE=sshd
 
 step() { printf '\n== %s\n' "$*"; }
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
@@ -95,24 +100,35 @@ expect_state() {
     echo "ok   state: $1"
 }
 units() {
-    for unit in ssh.socket ssh.service; do
+    for unit in "$NATIVE.socket" "$NATIVE.service"; do
         printf '%s=%s/%s ' "$unit" "$(systemctl is-enabled "$unit" 2>/dev/null || true)" \
             "$(systemctl is-active "$unit" 2>/dev/null || true)"
     done
     echo
 }
 
+selinux_enforcing() {
+    command -v getenforce >/dev/null 2>&1 && [ "$(getenforce)" = Enforcing ]
+}
+# Denials in the audit log that name one of the two servers or our tools.
+# (ausearch reads its standard input unless told where the logs are.)
+selinux_denials() {
+    ausearch --input-logs -m avc </dev/null 2>/dev/null |
+        grep '^type=AVC' | grep -E 'sshd|ssh-pq|openssh-pq|ssh-keygen' || true
+}
+
 # Every file under /etc/ssh with its mode, owner and content hash. The switch
 # must leave all of it alone; its one addition, the marker that confirm sets,
-# is checked on its own. Left out are the copies dpkg and ucf put next to a
-# configuration file when a package of the distribution is upgraded: phase2
+# is checked on its own. Left out are the copies dpkg, ucf and rpm put next to
+# a configuration file when a package of the distribution is upgraded: phase2
 # reinstalls openssh-server, and where the image's sshd_config differs from
 # the packaged one (Debian 13 amd64 cloud image) that writes
 # sshd_config.ucf-dist. sshd_config itself is still compared.
 etc_ssh() {
     find /etc/ssh -type f ! -name sshd_not_to_be_run \
         ! -name '*.ucf-dist' ! -name '*.ucf-old' ! -name '*.ucf-new' \
-        ! -name '*.dpkg-dist' ! -name '*.dpkg-old' ! -name '*.dpkg-new' |
+        ! -name '*.dpkg-dist' ! -name '*.dpkg-old' ! -name '*.dpkg-new' \
+        ! -name '*.rpmnew' ! -name '*.rpmsave' ! -name '*.rpmorig' |
         sort | while IFS= read -r file; do
         printf '%s %s\n' "$(stat -c '%a %U:%G' "$file")" "$(sha256sum "$file")"
     done
@@ -138,7 +154,7 @@ phase1)
     install -o "$TEST_USER" -g "$TEST_USER" -m 0600 "$KEY.pub" "/home/$TEST_USER/.ssh/authorized_keys"
     # First value wins in sshd_config, so this beats the cloud image's "no".
     echo 'PasswordAuthentication yes' > /etc/ssh/sshd_config.d/00-pqtest.conf
-    systemctl reload ssh.service 2>/dev/null || systemctl restart ssh.service
+    systemctl reload "$NATIVE.service" 2>/dev/null || systemctl restart "$NATIVE.service"
     ssh-pq-switch refresh
     banner 22 > "$NATIVE_BANNER"
     case "$(native_version)" in *OpenSSH_10.6*) fail "port 22 is already OpenSSH 10.6" ;; esac
@@ -156,6 +172,13 @@ phase1)
     expect_banner 4422 OpenSSH_10.6
     expect_logins 22 "distribution sshd, port 22"
     expect_logins 4422 "sshd-pq, port 4422"
+    if selinux_enforcing; then
+        native_context=$(key_login 22 'id -Z')
+        [ -n "$native_context" ] || fail "could not read the SELinux context of a login on port 22"
+        [ "$(key_login 4422 'id -Z')" = "$native_context" ] ||
+            fail "a login through sshd-pq gets another SELinux context than one through the distribution's sshd"
+        echo "ok   SELinux enforcing: a login on port 4422 runs as $native_context, as on port 22"
+    fi
 
     step "A changed setting: status says so, one reload tells both servers"
     [ "$(status_says 'to apply: sudo ssh-pq-switch reload')" = 0 ] ||
@@ -264,14 +287,19 @@ phase2)
     timers=$(systemctl list-timers --all)
     [[ "$timers" != *ssh-pq-switch-rollback* ]] || fail "the rollback timer is still armed"
     echo "units now:         $(units)"
-    for unit in ssh.socket ssh.service; do
+    for unit in "$NATIVE.socket" "$NATIVE.service"; do
         [ "$(systemctl is-enabled "$unit" 2>/dev/null || true)" != enabled ] || fail "$unit is still enabled"
     done
     expect_logins 22 "sshd-pq on port 22 (confirmed)"
 
     step "An upgrade of the distribution's openssh-server leaves the switch alone"
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall openssh-server >/dev/null
-    dpkg --audit
+    if command -v apt-get >/dev/null 2>&1; then
+        DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall openssh-server >/dev/null
+        dpkg --audit
+    else
+        dnf -y reinstall openssh-server >/dev/null
+    fi
+    [ "$(systemctl is-active "$NATIVE.service" || true)" != active ] || fail "the reinstall started the distribution's sshd"
     expect_banner 22 OpenSSH_10.6
     expect_state switched
     echo "phase2 passed; reboot now"
@@ -286,7 +314,10 @@ phase3)
     ssh-pq-switch reload
     until_ok key_login 22 || fail "sshd-pq does not answer after a reload while switched"
     expect_banner 22 OpenSSH_10.6
-    [ "$(systemctl is-active ssh.service || true)" != active ] || fail "reload started the distribution's sshd"
+    [ "$(systemctl is-active "$NATIVE.service" || true)" != active ] || fail "reload started the distribution's sshd"
+    # With the distribution's sshd stopped, sshd-pq must still follow its
+    # settings and not drop to its own rules, which take no password.
+    expect_logins 22 "sshd-pq after a reload while switched"
     echo "ok   reload while switched: sshd-pq read the settings, the distribution's sshd stays stopped"
 
     step "strict kex on the main port"
@@ -333,13 +364,26 @@ phase3)
     ssh-pq-switch on --timeout 600
     ssh-pq-switch confirm --force
     expect_banner 22 OpenSSH_10.6
-    DEBIAN_FRONTEND=noninteractive apt-get remove -y openssh-pq >/dev/null
+    if command -v apt-get >/dev/null 2>&1; then
+        DEBIAN_FRONTEND=noninteractive apt-get remove -y openssh-pq >/dev/null
+    else
+        dnf -y remove openssh-pq >/dev/null
+    fi
     expect_banner 22 "$(native_version)"
     expect_logins 22 "distribution sshd after removal"
     [ "$(units)" = "$(cat "$DIR/units_before")" ] || fail "units differ from the start: $(units)"
     [ ! -e /usr/local/bin/ssh ] || fail "/usr/local/bin/ssh was left behind"
     [ ! -e /etc/ssh/sshd_not_to_be_run ] || fail "removal left the sshd_not_to_be_run marker behind"
     expect_etc_ssh_untouched "after removing the package"
+    if selinux_enforcing; then
+        denials=$(selinux_denials)
+        [ -z "$denials" ] || { printf '%s\n' "$denials" >&2; fail "SELinux denied something to an sshd or to our tools"; }
+        echo "ok   SELinux enforcing through all three phases: no denial names an sshd or our tools"
+        rules=$(semanage port -l | grep -E '^ssh_port_t .*[ ,]4422(,|$)' || true)
+        rules=$rules$(semanage fcontext -l -C | grep -E 'openssh-pq|ssh-pq' || true)
+        [ -z "$rules" ] || { printf '%s\n' "$rules" >&2; fail "removal left SELinux rules behind"; }
+        echo "ok   removing the package removed its SELinux rules"
+    fi
 
     rm -f /etc/ssh/sshd_config.d/00-pqtest.conf /etc/sudoers.d/pqtest
     echo "phase3 passed"

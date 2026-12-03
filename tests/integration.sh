@@ -5,16 +5,27 @@
 # creates an account and changes the sshd-pq configuration.
 #
 #   tests/integration.sh path/to/openssh-pq_VERSION_ARCH.deb
+#   tests/integration.sh path/to/openssh-pq-VERSION.ARCH.rpm
 set -euo pipefail
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root in a disposable environment." >&2; exit 1; }
-[ "$#" -eq 1 ] || { echo "Usage: $0 path/to/openssh-pq_ARCH.deb" >&2; exit 2; }
-if dpkg-query -W -f='${Status}' openssh-pq 2>/dev/null | grep -q 'ok installed'; then
+[ "$#" -eq 1 ] || { echo "Usage: $0 path/to/the openssh-pq .deb or .rpm" >&2; exit 2; }
+PACKAGE=$(realpath "$1")
+[ -f "$PACKAGE" ] || { echo "Package not found: $PACKAGE" >&2; exit 1; }
+case "$PACKAGE" in
+    *.deb) FORMAT=deb ;;
+    *.rpm) FORMAT=rpm ;;
+    *) echo "Neither a .deb nor an .rpm: $PACKAGE" >&2; exit 2 ;;
+esac
+if [ "$FORMAT" = deb ]; then
+    already=$(dpkg-query -W -f='${Status}' openssh-pq 2>/dev/null | grep -c 'ok installed' || true)
+else
+    already=$(rpm -q openssh-pq 2>/dev/null | grep -c '^openssh-pq-' || true)
+fi
+if [ "$already" -ne 0 ]; then
     echo "openssh-pq is already installed; use a clean test environment." >&2
     exit 1
 fi
-PACKAGE=$(realpath "$1")
-[ -f "$PACKAGE" ] || { echo "Package not found: $PACKAGE" >&2; exit 1; }
 
 TEST_USER=pqtest-int
 DRAFT_USER=pqtest-draft
@@ -44,8 +55,8 @@ cleanup() {
 trap cleanup EXIT
 
 # Without systemd (a container) keep the package from starting services and
-# run the daemon by hand.
-if [ "$SYSTEMD" -eq 0 ] && [ ! -e /usr/sbin/policy-rc.d ]; then
+# run the daemon by hand. An RPM's scriptlets find no systemd and start nothing.
+if [ "$FORMAT" = deb ] && [ "$SYSTEMD" -eq 0 ] && [ ! -e /usr/sbin/policy-rc.d ]; then
     printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
     chmod 0755 /usr/sbin/policy-rc.d
     CREATED_POLICY=1
@@ -109,19 +120,32 @@ expect_refused() {
     printf 'ok   %-58s refused\n' "$what"
 }
 
-step "Install, then upgrade over a lower version of the same package"
-VERSION=$(dpkg-deb -f "$PACKAGE" Version)
-dpkg-deb -R "$PACKAGE" "$WORK/base"
-sed -i "s/^Version: .*/Version: ${VERSION}~ci0/" "$WORK/base/DEBIAN/control"
-dpkg-deb -b "$WORK/base" "$WORK/base.deb" >/dev/null
-apt-get install -y "$WORK/base.deb" >/dev/null
 HOST_KEY=/etc/ssh-pq/ssh_host_mldsa44_ed25519_key
-before=$(sha256sum "$HOST_KEY")
-apt-get install -y "$PACKAGE" >/dev/null
-[ "$(dpkg-query -W -f='${Version}' openssh-pq)" = "$VERSION" ] || fail "upgrade did not land"
-[ "$before" = "$(sha256sum "$HOST_KEY")" ] || fail "the host key changed on upgrade"
+if [ "$FORMAT" = deb ]; then
+    step "Install, then upgrade over a lower version of the same package"
+    VERSION=$(dpkg-deb -f "$PACKAGE" Version)
+    dpkg-deb -R "$PACKAGE" "$WORK/base"
+    sed -i "s/^Version: .*/Version: ${VERSION}~ci0/" "$WORK/base/DEBIAN/control"
+    dpkg-deb -b "$WORK/base" "$WORK/base.deb" >/dev/null
+    apt-get install -y "$WORK/base.deb" >/dev/null
+    before=$(sha256sum "$HOST_KEY")
+    apt-get install -y "$PACKAGE" >/dev/null
+    [ "$(dpkg-query -W -f='${Version}' openssh-pq)" = "$VERSION" ] || fail "upgrade did not land"
+    how="the upgrade"
+else
+    # An RPM cannot be repacked under a lower version the way a .deb can.
+    # Installing it over itself runs its scriptlets as an upgrade does.
+    step "Install, then install the same package over itself"
+    VERSION=$(rpm -qp --qf '%{VERSION}-%{RELEASE}' "$PACKAGE")
+    dnf -y install "$PACKAGE" >/dev/null
+    before=$(sha256sum "$HOST_KEY")
+    dnf -y reinstall "$PACKAGE" >/dev/null
+    [ "$(rpm -q --qf '%{VERSION}-%{RELEASE}' openssh-pq)" = "$VERSION" ] || fail "the reinstall did not land"
+    how="the reinstall"
+fi
+[ "$before" = "$(sha256sum "$HOST_KEY")" ] || fail "the host key changed on $how"
 [ "$(stat -c '%a' "$HOST_KEY")" = 600 ] || fail "host key mode"
-echo "ok   installed $VERSION, host key kept across the upgrade"
+echo "ok   installed $VERSION, host key kept across $how"
 
 step "What the build offers"
 ssh-pq -V 2>&1
@@ -222,7 +246,10 @@ apply_config
 expect_login "new client" ssh-pq "$WORK/id_ed25519"
 expect_refused "classical key exchange" ssh-pq "$WORK/id_ed25519" -o KexAlgorithms=curve25519-sha256
 if [ -n "$DISTRO_SSH" ]; then
-    distro_kex=$("$DISTRO_SSH" -Q kex)
+    # What the client offers, not what it was built with: Red Hat's crypto
+    # policy leaves sntrup761 out of a client that has it.
+    distro_kex=$("$DISTRO_SSH" -G 127.0.0.1 2>/dev/null | awk 'tolower($1) == "kexalgorithms" { print $2 }')
+    [ -n "$distro_kex" ] || fail "could not read the distribution client's key exchange list"
     if [[ "$distro_kex" == *sntrup761x25519* ]]; then
         expect_login "distribution client (it has sntrup761)" "$DISTRO_SSH" "$WORK/id_ed25519"
         case "$(kex_of)" in mlkem* | sntrup*) ;; *) fail "not a post-quantum key exchange: $(kex_of)" ;; esac
@@ -257,15 +284,16 @@ echo "ok   strict full is refused when the only ML-DSA key has the name OpenSSH 
 expect_login "back to default: existing Ed25519 key" ssh-pq "$WORK/id_ed25519"
 
 step "client switch: plain ssh and ssh-keygen become the new ones"
+# Asked in a login shell of the test user: that is the PATH a person has. (This
+# script may run under sudo, whose PATH on the Red Hat family has no
+# /usr/local/bin.)
+as_user() { su - "$TEST_USER" -c "$1"; }
 ssh-pq-switch client on
-hash -r
-[[ "$(ssh -V 2>&1)" == *OpenSSH_10.6* ]] || fail "ssh is not the new client: $(ssh -V 2>&1)"
-ssh-keygen -q -t mldsa44-ed25519 -N '' -f "$WORK/plain_name_key"
-ssh-keygen -l -f "$WORK/plain_name_key.pub"
+[[ "$(as_user 'ssh -V' 2>&1)" == *OpenSSH_10.6* ]] || fail "ssh is not the new client: $(as_user 'ssh -V' 2>&1)"
+as_user 'ssh-keygen -q -t mldsa44-ed25519 -N "" -f plain_name_key && ssh-keygen -l -f plain_name_key.pub'
 ssh-pq-switch client off
-hash -r
 if [ -n "$DISTRO_SSH" ]; then
-    [ "$(command -v ssh)" = /usr/bin/ssh ] || fail "ssh did not go back to the distribution's"
+    [ "$(as_user 'command -v ssh')" = /usr/bin/ssh ] || fail "ssh did not go back to the distribution's"
 fi
 echo "ok   client on and off"
 

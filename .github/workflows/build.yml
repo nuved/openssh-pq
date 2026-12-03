@@ -68,6 +68,52 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # The Red Hat family: an RPM per major release, built and tested in the
+  # Rocky Linux and the AlmaLinux image of it. As above there is no systemd
+  # here, and no SELinux either; tools/vm/vm.sh covers both.
+  rpm:
+    name: ${{ matrix.distro }}${{ matrix.el }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [rocky, alma]
+        el: [9, 10]
+        arch: [amd64, arm64]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and test in the target release
+        run: |
+          docker run --rm \
+            --cap-add AUDIT_CONTROL \
+            --volume "$GITHUB_WORKSPACE:/src" \
+            --workdir /src \
+            '${{ matrix.distro == 'rocky' && 'rockylinux' || 'almalinux' }}:${{ matrix.el }}' \
+            bash -euo pipefail -c '
+              dnf -y -q install dnf-plugins-core
+              dnf config-manager --set-enabled crb
+              dnf -y -q builddep rpm/openssh-pq.spec
+              dnf -y -q install rpm-build gnupg2 tar diffutils util-linux \
+                openssh-server openssh-clients
+              # A machine that has started its sshd once has host keys, and
+              # "sshd -t" asks for them; a container has started nothing.
+              ssh-keygen -A
+              scripts/build-rpm.sh
+              tests/integration.sh artifacts/el${{ matrix.el }}/openssh-pq-[0-9]*.$(uname -m).rpm
+            '
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openssh-pq-${{ matrix.distro }}${{ matrix.el }}-${{ matrix.arch }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14
+
   # deploy/install.sh, as a user runs it, in every release: it downloads the
   # package from the published GitHub release, checks the signed SHA256SUMS
   # and installs. Run once from a file and once piped, as the README shows.
@@ -102,12 +148,13 @@ jobs:
   # One name for branch protection to require, whatever the matrix holds.
   all-builds:
     if: always()
-    needs: [package, install-script]
+    needs: [package, rpm, install-script]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Every release and architecture built and passed
         env:
           PACKAGE: ${{ needs.package.result }}
+          RPM: ${{ needs.rpm.result }}
           INSTALL: ${{ needs.install-script.result }}
-        run: test "$PACKAGE" = success && test "$INSTALL" = success
+        run: test "$PACKAGE" = success && test "$RPM" = success && test "$INSTALL" = success
