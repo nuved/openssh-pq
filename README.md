@@ -17,6 +17,8 @@ What the releases have on their own, measured in fresh cloud images in December 
 
 ## Install
 
+> Status on 3 December 2026: the first packages are uploaded to the PPA and are waiting in Launchpad's build queue, so the `apt` commands below start working once Launchpad has built them. The Debian packages aren't on the releases page yet. This note goes away when both are there.
+
 Ubuntu 22.04, 24.04 and 26.04, amd64 and arm64, from the PPA:
 
 ```bash
