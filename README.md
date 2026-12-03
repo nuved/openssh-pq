@@ -4,7 +4,7 @@
 [![release](https://img.shields.io/github/v/release/nuved/openssh-pq)](https://github.com/nuved/openssh-pq/releases/latest)
 [![licence](https://img.shields.io/github/license/nuved/openssh-pq)](LICENSE)
 
-OpenSSH 10.6p2 for Ubuntu 22.04, 24.04 and 26.04 and Debian 12 and 13, installed next to the release's own OpenSSH, with one command to switch a server over to it and back.
+OpenSSH 10.6p2 for Ubuntu 22.04, 24.04, 26.04 and 26.10 and Debian 12 and 13, installed next to the release's own OpenSSH, with one command to switch a server over to it and back.
 
 The releases ship older OpenSSH versions and keep them for their whole life. This package gives all of them the same current one, with ML-KEM key exchange and ML-DSA keys, and leaves the system's `openssh-server` and `openssh-client` packages alone.
 
@@ -17,13 +17,14 @@ What the releases have on their own, measured in fresh cloud images in December 
 | Ubuntu 22.04 | 8.9p1 | no | there, but the client prefers curve25519 | unknown key type |
 | Ubuntu 24.04 | 9.6p1 | no | yes, preferred | unknown key type |
 | Ubuntu 26.04 | 10.2p1 | yes, preferred | yes | unknown key type |
+| Ubuntu 26.10 | 10.5p1 | yes, preferred | yes | makes a key named `ssh-mldsa44-ed25519@openssh.com`, which 10.6 refuses |
 | Debian 12 | 9.2p1 | no | yes, preferred | unknown key type |
 | Debian 13 | 10.0p2 | yes, preferred | yes | unknown key type |
 | any of them with openssh-pq | 10.6p2 | yes, preferred | yes | works |
 
 ## Install
 
-One command, on any of the five releases, amd64 or arm64:
+One command, on any of the six releases, amd64 or arm64:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nuved/openssh-pq/main/deploy/install.sh | sudo sh
@@ -40,11 +41,11 @@ sudo add-apt-repository ppa:novid/openssh-pq
 sudo apt install openssh-pq
 ```
 
-Any of the five releases, from the [releases page](https://github.com/nuved/openssh-pq/releases). Launchpad builds for Ubuntu only, so this is the way for Debian 12 and 13. Take the `.deb` for your release and architecture and check it against the signed `SHA256SUMS`:
+Any of the six releases, from the [releases page](https://github.com/nuved/openssh-pq/releases). Launchpad builds for Ubuntu only, so this is the way for Debian 12 and 13. Take the `.deb` for your release and architecture and check it against the signed `SHA256SUMS`:
 
 ```bash
-base=https://github.com/nuved/openssh-pq/releases/download/v10.6p2-3
-deb=openssh-pq_10.6p2-3.ubuntu24.04.1_amd64.deb    # or ubuntu22.04, ubuntu26.04, deb12, deb13; amd64 or arm64
+base=https://github.com/nuved/openssh-pq/releases/download/v10.6p2-4
+deb=openssh-pq_10.6p2-4.ubuntu24.04.1_amd64.deb    # or ubuntu22.04, ubuntu26.04, ubuntu26.10, deb12, deb13; amd64 or arm64
 curl -fLO "$base/$deb" -O "$base/SHA256SUMS" -O "$base/SHA256SUMS.asc"
 gpg --keyserver keyserver.ubuntu.com --recv-keys 0ABD115F2E14E02A3C92AC956FC392034035C167
 gpg --verify SHA256SUMS.asc SHA256SUMS && sha256sum --ignore-missing -c SHA256SUMS
@@ -163,7 +164,7 @@ sudo ssh-pq-switch strict full   # that, and only ML-DSA hybrid host and user ke
 sudo ssh-pq-switch strict off
 ```
 
-`strict kex` still lets in the stock clients of all five releases; the one of Ubuntu 22.04 (OpenSSH 8.9) then uses sntrup761. `strict full` needs a 10.6 client and an ML-DSA key in `authorized_keys`; it is refused while the user running it has none there. A 10.5 client doesn't count: it has the key type under an earlier name (`ssh-mldsa44-ed25519@openssh.com`, which is what macOS ships at the time of writing), and 10.6 doesn't accept keys of that name.
+`strict kex` still lets in the stock clients of all six releases; the one of Ubuntu 22.04 (OpenSSH 8.9) then uses sntrup761. `strict full` needs a 10.6 client and an ML-DSA key in `authorized_keys`; it is refused while the user running it has none there. A 10.5 client doesn't count: it has the key type under an earlier name (`ssh-mldsa44-ed25519@openssh.com`, which is what macOS ships at the time of writing), and 10.6 doesn't accept keys of that name.
 
 ## What is at risk, and what this changes
 
@@ -230,6 +231,7 @@ The picture is drawn from the log of a real run by `tools/readme-images/test-run
 | Ubuntu 22.04 | passed | passed |
 | Ubuntu 24.04 | passed | passed |
 | Ubuntu 26.04 | passed | passed |
+| Ubuntu 26.10 | passed | not run |
 | Debian 12 | passed | passed |
 | Debian 13 | passed | passed |
 
@@ -252,7 +254,7 @@ With the secret half of the packaging key, on Ubuntu or Debian:
 
 ```bash
 sudo apt install dpkg-dev dput gnupg curl
-PPA_KEY=<fingerprint> scripts/ppa-upload.sh           # jammy, noble, resolute
+PPA_KEY=<fingerprint> scripts/ppa-upload.sh           # jammy, noble, resolute, stonking
 ```
 
 On a Mac, `brew install dpkg gnupg` is enough. `tools/ppa/gpg-keychain` lets gpg take the key's passphrase from the login Keychain, and `tools/ppa/upload.sh` stands in for dput:
@@ -267,7 +269,7 @@ The packaging key stays on the maintainer's machine; no copy of it sits in GitHu
 
 `deploy/` holds the install in the forms people roll servers out with. All of them only install: port 22 stays with the distribution's sshd and `sshd-pq` answers on port 4422.
 
-`install.sh` runs in CI in all five releases. The Ansible and Puppet recipes install from the PPA, so they're for Ubuntu and haven't run against it yet (its first builds are still queued); so far they've passed syntax checks only. `switch.yml` below has run for real.
+`install.sh` runs in CI in all six releases. The Ansible and Puppet recipes install from the PPA, so they're for Ubuntu and haven't run against it yet (its first builds are still queued); so far they've passed syntax checks only. `switch.yml` below has run for real.
 
 | You use | Take | How |
 |---|---|---|

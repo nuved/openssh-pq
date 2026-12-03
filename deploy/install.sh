@@ -1,5 +1,5 @@
 #!/bin/sh
-# install.sh: install openssh-pq on Ubuntu 22.04, 24.04, 26.04 or Debian 12, 13 (amd64, arm64): from the PPA where it already serves this release, otherwise the signed package from the GitHub release.
+# install.sh: install openssh-pq on Ubuntu 22.04, 24.04, 26.04, 26.10 or Debian 12, 13 (amd64, arm64): from the PPA where it already serves this release, otherwise the signed package from the GitHub release.
 #
 #   curl -fsSL https://raw.githubusercontent.com/nuved/openssh-pq/main/deploy/install.sh | sudo sh
 #   sudo sh install.sh release      # insist on the GitHub release
@@ -11,7 +11,7 @@
 set -eu
 
 # Named apart from what /etc/os-release sets (VERSION, ID and others).
-PQ_VERSION=10.6p2-3
+PQ_VERSION=10.6p2-4
 PQ_REVISION=1
 # The packaging key that signs SHA256SUMS in the release.
 KEY=0ABD115F2E14E02A3C92AC956FC392034035C167
@@ -84,9 +84,9 @@ main() {
     # shellcheck source=/dev/null
     . /etc/os-release
     case "${ID:-}-${VERSION_ID:-}" in
-        ubuntu-22.04 | ubuntu-24.04 | ubuntu-26.04) target=ubuntu$VERSION_ID ;;
+        ubuntu-22.04 | ubuntu-24.04 | ubuntu-26.04 | ubuntu-26.10) target=ubuntu$VERSION_ID ;;
         debian-12 | debian-13) target=deb$VERSION_ID ;;
-        *) die "no package for ${PRETTY_NAME:-this system} (Ubuntu 22.04, 24.04, 26.04; Debian 12, 13)" ;;
+        *) die "no package for ${PRETTY_NAME:-this system} (Ubuntu 22.04, 24.04, 26.04, 26.10; Debian 12, 13)" ;;
     esac
     arch=$(dpkg --print-architecture)
     case "$arch" in

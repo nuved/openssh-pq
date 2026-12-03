@@ -1,5 +1,5 @@
 #cloud-config
-# Install openssh-pq on a new Ubuntu 22.04, 24.04, 26.04 or Debian 12, 13
+# Install openssh-pq on a new Ubuntu 22.04, 24.04, 26.04, 26.10 or Debian 12, 13
 # server (amd64 or arm64): paste this as "user data" / "cloud config" when you
 # create it. It runs deploy/install.sh, which takes the package from the PPA
 # where that serves the release and otherwise the signed one from GitHub.
