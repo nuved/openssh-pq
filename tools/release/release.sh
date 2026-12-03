@@ -1,5 +1,5 @@
 #!/bin/sh
-# release.sh: take the Debian packages one green CI run built, write SHA256SUMS, sign it with the packaging key and put them up as a draft GitHub release.
+# release.sh: take the packages one green CI run built for every release (Ubuntu and Debian, amd64 and arm64), write SHA256SUMS, sign it with the packaging key and put them up as a draft GitHub release.
 #
 #   PPA_KEY=<fingerprint> tools/release/release.sh <run-id> <tag>
 #
@@ -22,8 +22,7 @@ commit=$(gh run view "$run" --json headSha --jq .headSha)
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-gh run download "$run" --dir "$work/ci" \
-    --pattern 'openssh-pq-bookworm-*' --pattern 'openssh-pq-trixie-*'
+gh run download "$run" --dir "$work/ci" --pattern 'openssh-pq-*'
 mkdir "$work/out"
 # GitHub rewrites "~" in the name of a release file, so the names are made
 # safe here and SHA256SUMS lists what a download is really called.
@@ -33,7 +32,7 @@ done
 
 cd "$work/out"
 set -- openssh-pq_*.deb
-[ "$#" -eq 4 ] || die "expected 4 packages (Debian 12 and 13, amd64 and arm64), found $#"
+[ "$#" -eq 10 ] || die "expected 10 packages (five releases, amd64 and arm64), found $#"
 if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "$@" > SHA256SUMS
 else
@@ -44,5 +43,5 @@ gpg --batch --verify SHA256SUMS.asc SHA256SUMS
 
 cd "$ROOT"
 gh release create "$tag" --draft --target "$commit" --title "openssh-pq $tag" \
-    --notes "Debian 12 and 13 packages, built by CI run $run from commit $commit. Check them with: gpg --verify SHA256SUMS.asc SHA256SUMS && sha256sum --ignore-missing -c SHA256SUMS. Ubuntu packages come from ppa:novid/openssh-pq." \
+    --notes "Packages for Ubuntu 22.04, 24.04 and 26.04 and Debian 12 and 13, amd64 and arm64, built by CI run $run from commit $commit. Check them with: gpg --verify SHA256SUMS.asc SHA256SUMS && sha256sum --ignore-missing -c SHA256SUMS. Then: sudo apt install ./openssh-pq_<version>_<arch>.deb. On Ubuntu, ppa:novid/openssh-pq carries the same version and brings updates by itself." \
     "$work"/out/openssh-pq_*.deb "$work/out/SHA256SUMS" "$work/out/SHA256SUMS.asc"
