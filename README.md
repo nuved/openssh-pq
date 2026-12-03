@@ -145,7 +145,7 @@ So on a Mac, `ssh-keygen -t mldsa44-ed25519` with Apple's ssh makes a key this s
 ```bash
 brew install openssh
 /opt/homebrew/bin/ssh-keygen -t mldsa44-ed25519 -f ~/.ssh/id_mldsa44_ed25519_pq
-/opt/homebrew/bin/ssh-copy-id -i ~/.ssh/id_mldsa44_ed25519_pq.pub <user>@<server>
+ssh-copy-id -i ~/.ssh/id_mldsa44_ed25519_pq.pub <user>@<server>     # Apple's script; Homebrew ships none
 /opt/homebrew/bin/ssh -i ~/.ssh/id_mldsa44_ed25519_pq <user>@<server>
 ```
 
