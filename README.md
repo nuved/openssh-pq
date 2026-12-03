@@ -1,6 +1,6 @@
 # openssh-pq
 
-OpenSSH 10.6p2 for Ubuntu 22.04, 24.04 and 26.04 and Debian 12 and 13, installed next to the release's own OpenSSH, with one command to switch a server over to it and back.
+OpenSSH 10.6p1 for Ubuntu 22.04, 24.04 and 26.04 and Debian 12 and 13, installed next to the release's own OpenSSH, with one command to switch a server over to it and back.
 
 The releases ship older OpenSSH versions and keep them for their whole life. This package gives all of them the same current one, with ML-KEM key exchange and ML-DSA keys, and leaves the system's `openssh-server` and `openssh-client` packages alone.
 
@@ -13,7 +13,7 @@ What the releases have on their own, measured in fresh cloud images in December 
 | Ubuntu 26.04 | 10.2p1 | yes, preferred | yes | unknown key type |
 | Debian 12 | 9.2p1 | no | yes, preferred | unknown key type |
 | Debian 13 | 10.0p2 | yes, preferred | yes | unknown key type |
-| any of them with openssh-pq | 10.6p2 | yes, preferred | yes | works |
+| any of them with openssh-pq | 10.6p1 | yes, preferred | yes | works |
 
 ## Install
 
@@ -28,7 +28,7 @@ Debian 12 and 13: Launchpad builds for Ubuntu only, so take the `.deb` for your 
 
 ```bash
 gpg --verify SHA256SUMS.asc SHA256SUMS && sha256sum --ignore-missing -c SHA256SUMS
-sudo apt install ./openssh-pq_10.6p2-1.deb13.1_amd64.deb
+sudo apt install ./openssh-pq_10.6p1-1.deb13.1_amd64.deb
 ```
 
 Nothing changes on port 22. A second server, `sshd-pq`, starts on port 4422 with the same logins as your normal one: it reads `/etc/ssh/sshd_config`, uses the same PAM rules and `authorized_keys`, and presents the host keys the machine is already known by, plus a new ML-DSA one. Try it from another machine:
@@ -103,7 +103,7 @@ ML-KEM and ML-DSA are the NIST standards FIPS 203 and FIPS 204.
 
 | Path | What |
 | --- | --- |
-| `/opt/openssh-pq/` | the OpenSSH 10.6p2 build |
+| `/opt/openssh-pq/` | the OpenSSH 10.6p1 build |
 | `/usr/bin/*-pq`, `/usr/sbin/sshd-pq`, `/usr/sbin/ssh-pq-switch` | commands |
 | `/etc/ssh-pq/sshd_config`, `ssh_config` | configuration; your own server settings go in `/etc/ssh-pq/sshd_config.d/*.conf` and win over everything else |
 | `/etc/ssh-pq/generated/` | written by `ssh-pq-switch`: host key list, strict mode, the Include of `/etc/ssh/sshd_config` |
