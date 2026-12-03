@@ -15,7 +15,7 @@ Usage: scripts/build.sh [--source] [series]
             such as tools/ppa/gpg-keychain.
 
 PPA_REV (default 1) is the upload counter at the end of the version:
-10.6p1-1~ubuntu24.04.<PPA_REV>, 10.6p1-1~deb13.<PPA_REV>
+10.6p2-1~ubuntu24.04.<PPA_REV>, 10.6p2-1~deb13.<PPA_REV>
 USAGE
     exit 2
 }

@@ -1,4 +1,4 @@
-# sshd-pq: OpenSSH 10.6p1 next to the distribution's sshd.
+# sshd-pq: OpenSSH 10.6p2 next to the distribution's sshd.
 #
 # For every setting the first value read wins, so what you put in
 # /etc/ssh-pq/sshd_config.d/*.conf beats everything below.

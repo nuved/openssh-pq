@@ -40,7 +40,7 @@ MAINTAINER=$(sed -n 's/^Maintainer: //p' debian/control)
 mv debian/changelog.new debian/changelog
 
 # The version as written in documentation, descriptions, messages and tests:
-# the full form (10.6p1) everywhere, the short form (10.6) when it changes.
+# the full form (10.6p2) everywhere, the short form (10.6) when it changes.
 OLD_SHORT=${OLD%p*}
 NEW_SHORT=${NEW%p*}
 # The perl program reads the versions from its environment.

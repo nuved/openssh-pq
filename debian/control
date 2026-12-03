@@ -25,7 +25,7 @@ Depends:
  libpam-runtime,
  libpam-modules
 Description: current OpenSSH with post-quantum algorithms, beside the system one
- OpenSSH 10.6p1 installed under /opt/openssh-pq so that older Ubuntu
+ OpenSSH 10.6p2 installed under /opt/openssh-pq so that older Ubuntu
  releases get ML-KEM-768 with X25519 key exchange and ML-DSA-44 with Ed25519
  keys without replacing the distribution's openssh packages.
  .

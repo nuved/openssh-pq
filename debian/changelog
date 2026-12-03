@@ -1,5 +1,11 @@
 openssh-pq (10.6p2-1) unstable; urgency=medium
 
+  * New upstream release 10.6p2.
+
+ -- Novid <support@nimanou.com>  Thu, 03 Dec 2026 17:17:57 +0000
+
+openssh-pq (10.6p2-1) unstable; urgency=medium
+
   * Package OpenSSH 10.6p2 under /opt/openssh-pq, next to the distribution's
     own OpenSSH, for Ubuntu 22.04, 24.04 and 26.04.
   * sshd-pq.service starts on TCP port 4422 and follows the access rules of

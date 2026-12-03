@@ -10,7 +10,7 @@ Copyright: 1995 Tatu Ylonen <ylo@cs.hut.fi>
 License: OpenSSH
 Comment: OpenSSH components use BSD, ISC, MIT, public-domain, and similarly
  permissive licenses. The complete upstream notices are copied verbatim from
- the OpenSSH 10.6p1 LICENCE file to
+ the OpenSSH 10.6p2 LICENCE file to
  /usr/share/doc/openssh-pq/LICENCE.OpenSSH in binary packages. That file forms
  part of this copyright notice.
 
