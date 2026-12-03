@@ -186,6 +186,34 @@ if [ -n "$DISTRO_SSH" ]; then
     expect_login "distribution client, existing Ed25519 key" "$DISTRO_SSH" "$WORK/id_ed25519"
 fi
 
+step "File transfer: sftp and scp, which Ansible, rsync and backups ride on"
+# transfer <what> <sftp client> <scp client> <key>: a file goes up and comes
+# back through sshd-pq with each tool, and must come back unchanged.
+transfer() {
+    what=$1 sftp=$2 scp=$3 key=$4
+    opts=(-P "$PORT" -i "$key" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10
+        -o StrictHostKeyChecking=no -o "UserKnownHostsFile=$WORK/known_hosts.$RANDOM")
+    head -c 300000 /dev/urandom > "$WORK/payload"
+    rm -f "$WORK/back.sftp" "$WORK/back.scp"
+    printf 'put %s up.sftp\nget up.sftp %s\n' "$WORK/payload" "$WORK/back.sftp" > "$WORK/batch"
+    if ! "$sftp" "${opts[@]}" -b "$WORK/batch" "$TEST_USER@127.0.0.1" > "$WORK/transfer.log" 2>&1; then
+        cat "$WORK/transfer.log" >&2
+        fail "$what: sftp failed"
+    fi
+    cmp -s "$WORK/payload" "$WORK/back.sftp" || fail "$what: the file came back changed over sftp"
+    if ! { "$scp" "${opts[@]}" "$WORK/payload" "$TEST_USER@127.0.0.1:up.scp" &&
+        "$scp" "${opts[@]}" "$TEST_USER@127.0.0.1:up.scp" "$WORK/back.scp"; } > "$WORK/transfer.log" 2>&1; then
+        cat "$WORK/transfer.log" >&2
+        fail "$what: scp failed"
+    fi
+    cmp -s "$WORK/payload" "$WORK/back.scp" || fail "$what: the file came back changed over scp"
+    printf 'ok   %-58s sftp and scp, both ways, unchanged\n' "$what"
+}
+transfer "new client, ML-DSA key" sftp-pq scp-pq "$WORK/id_mldsa"
+if [ -n "$DISTRO_SSH" ] && [ -x /usr/bin/sftp ] && [ -x /usr/bin/scp ]; then
+    transfer "distribution client, existing Ed25519 key" /usr/bin/sftp /usr/bin/scp "$WORK/id_ed25519"
+fi
+
 step "strict kex: only post-quantum key exchange"
 ssh-pq-switch strict kex
 apply_config

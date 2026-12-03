@@ -196,6 +196,23 @@ If the provider has a firewall in front of the server, open TCP 4422 there, then
 
 Switching is left out of the install recipes on purpose: it should happen when someone is there to see the new login work. For a fleet, `deploy/ansible/switch.yml` does it one server at a time. It starts the trial, drops Ansible's old connection, logs in again through `sshd-pq` and only then runs `ssh-pq-switch confirm`. If that login fails the play stops there, and the server returns to the distribution's sshd by itself when the trial runs out.
 
+### Ansible over sshd-pq
+
+Ansible has no SSH of its own. It runs the `ssh` of the machine you start it on, and `sftp` or `scp` to copy its modules, so it works over `sshd-pq` like any other login. What it negotiates depends on that client: OpenSSH 9.9 and newer has ML-KEM (the default from 10.0), 9.0 and newer uses sntrup761, anything older gets a classical key exchange.
+
+To put Ansible itself on the new client, on a control machine that has openssh-pq installed, set three variables:
+
+```ini
+[all:vars]
+ansible_ssh_executable=/usr/bin/ssh-pq
+ansible_sftp_executable=/usr/bin/sftp-pq
+ansible_scp_executable=/usr/bin/scp-pq
+```
+
+You need that for an ML-DSA key and for servers in `strict full`, which the stock clients can't talk to at all.
+
+Run `switch.yml` with the inventory pointing at the port the distribution's sshd serves (22 unless you changed it), since that's the port `sshd-pq` takes over. Don't shortcut the playbook by confirming in the same connection: `ssh-pq-switch confirm` refuses a login that came in through the old sshd.
+
 ## When OpenSSH publishes a new release
 
 Every Monday the `upstream` workflow compares `VERSION` with the newest portable release on cdn.openbsd.org. When there is a newer one it runs `scripts/bump-upstream.sh`, which downloads the tarball, verifies its signature by the OpenSSH release key, pins its SHA-256 in `upstream.sha256`, adds a `debian/changelog` entry and updates the version wherever it's written out. The result arrives as a pull request with the build workflow already running on it.

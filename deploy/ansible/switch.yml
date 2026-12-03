@@ -5,6 +5,8 @@
 #
 #   ansible-playbook -i <inventory> deploy/ansible/switch.yml
 #
+# The inventory must point at the port the distribution's sshd serves (22
+# unless you changed it): that is the port sshd-pq takes over.
 # One host at a time, so a problem stops the rollout at the first server.
 - name: Switch to sshd-pq
   hosts: all
