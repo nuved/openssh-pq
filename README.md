@@ -181,6 +181,21 @@ PPA_KEY=<fingerprint> PPA_SIGN_COMMAND=$PWD/tools/ppa/gpg-keychain scripts/ppa-u
 
 The packaging key stays on the maintainer's machine; no copy of it sits in GitHub secrets, so no workflow can sign an upload. To upload the same OpenSSH again after a packaging change, raise `PPA_REV`.
 
+## Installing on many servers
+
+`deploy/` holds the same two commands in the forms people roll servers out with. All of them only install: port 22 stays with the distribution's sshd and `sshd-pq` answers on port 4422. They're for Ubuntu, since that's what the PPA serves.
+
+| You use | Take | How |
+|---|---|---|
+| a cloud provider's "user data" or "cloud config" box (Hetzner, AWS, DigitalOcean, Azure, Google Cloud and others that run cloud-init) | `deploy/cloud-init/user-data.yaml` | paste it when you create the server |
+| a provider that only takes a start-up script, or your own shell | `deploy/install.sh` | paste it as the script, or `sudo sh install.sh` |
+| Ansible | `deploy/ansible/install.yml` | `ansible-playbook -i <inventory> deploy/ansible/install.yml` |
+| Puppet | `deploy/puppet/openssh_pq.pp` | needs the `puppetlabs-apt` module; `puppet apply` or include it in a profile |
+
+If the provider has a firewall in front of the server, open TCP 4422 there, then log in with `ssh -p 4422 <user>@<server>`.
+
+Switching is left out of the install recipes on purpose: it should happen when someone is there to see the new login work. For a fleet, `deploy/ansible/switch.yml` does it one server at a time. It starts the trial, drops Ansible's old connection, logs in again through `sshd-pq` and only then runs `ssh-pq-switch confirm`. If that login fails the play stops there, and the server returns to the distribution's sshd by itself when the trial runs out.
+
 ## When OpenSSH publishes a new release
 
 Every Monday the `upstream` workflow compares `VERSION` with the newest portable release on cdn.openbsd.org. When there is a newer one it runs `scripts/bump-upstream.sh`, which downloads the tarball, verifies its signature by the OpenSSH release key, pins its SHA-256 in `upstream.sha256`, adds a `debian/changelog` entry and updates the version wherever it's written out. The result arrives as a pull request with the build workflow already running on it.

@@ -1,0 +1,44 @@
+# Move servers that already have openssh-pq onto it: sshd-pq takes the main
+# SSH port, and the switch is kept only after Ansible has logged in again
+# through the new server. If that login fails the play stops, and the server
+# puts the distribution's sshd back by itself when the trial runs out.
+#
+#   ansible-playbook -i <inventory> deploy/ansible/switch.yml
+#
+# One host at a time, so a problem stops the rollout at the first server.
+- name: Switch to sshd-pq
+  hosts: all
+  become: true
+  serial: 1
+  vars:
+    openssh_pq_trial_seconds: 300
+  tasks:
+    - name: Read the state
+      ansible.builtin.command: ssh-pq-switch status
+      register: openssh_pq_status
+      changed_when: false
+
+    - name: Switch, keep, verify
+      when: "'server:      switched' not in openssh_pq_status.stdout"
+      block:
+        - name: Start the trial
+          ansible.builtin.command: "ssh-pq-switch on --timeout {{ openssh_pq_trial_seconds }}"
+          changed_when: true
+
+        # The connection Ansible holds open came in through the old server
+        # and proves nothing; drop it so the next task logs in afresh.
+        - name: Drop the old connection
+          ansible.builtin.meta: reset_connection
+
+        - name: Keep the switch (runs over a new login through sshd-pq)
+          ansible.builtin.command: ssh-pq-switch confirm
+          changed_when: true
+
+    - name: Show the result
+      ansible.builtin.command: ssh-pq-switch status
+      register: openssh_pq_after
+      changed_when: false
+
+    - name: Result
+      ansible.builtin.debug:
+        var: openssh_pq_after.stdout_lines
