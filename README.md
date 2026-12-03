@@ -43,8 +43,8 @@ sudo apt install openssh-pq
 Any of the five releases, from the [releases page](https://github.com/nuved/openssh-pq/releases). Launchpad builds for Ubuntu only, so this is the way for Debian 12 and 13. Take the `.deb` for your release and architecture and check it against the signed `SHA256SUMS`:
 
 ```bash
-base=https://github.com/nuved/openssh-pq/releases/download/v10.6p2-2
-deb=openssh-pq_10.6p2-2.ubuntu24.04.1_amd64.deb    # or ubuntu22.04, ubuntu26.04, deb12, deb13; amd64 or arm64
+base=https://github.com/nuved/openssh-pq/releases/download/v10.6p2-3
+deb=openssh-pq_10.6p2-3.ubuntu24.04.1_amd64.deb    # or ubuntu22.04, ubuntu26.04, deb12, deb13; amd64 or arm64
 curl -fLO "$base/$deb" -O "$base/SHA256SUMS" -O "$base/SHA256SUMS.asc"
 gpg --keyserver keyserver.ubuntu.com --recv-keys 0ABD115F2E14E02A3C92AC956FC392034035C167
 gpg --verify SHA256SUMS.asc SHA256SUMS && sha256sum --ignore-missing -c SHA256SUMS
