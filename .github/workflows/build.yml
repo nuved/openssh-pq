@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
   workflow_dispatch:
 
@@ -65,3 +65,15 @@ jobs:
           path: artifacts/
           if-no-files-found: error
           retention-days: 14
+
+  # One name for branch protection to require, whatever the matrix holds.
+  all-builds:
+    if: always()
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Every release and architecture built and passed
+        env:
+          RESULT: ${{ needs.package.result }}
+        run: test "$RESULT" = success

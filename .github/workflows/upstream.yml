@@ -1,8 +1,9 @@
 name: upstream
 
 # Every Monday: when OpenSSH has published a release newer than the one
-# packaged here, verify it, prepare the move as a pull request and start the
-# build workflow on it. Merging, signing and uploading stay with a person.
+# packaged on dev, verify it, prepare the move as a pull request into dev and
+# start the build workflow on it. Merging, signing and uploading stay with a
+# person.
 
 on:
   schedule:
@@ -24,6 +25,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
 
       - name: Prepare the move to the newest release
         id: bump
@@ -52,7 +55,7 @@ jobs:
           OLD: ${{ steps.bump.outputs.old }}
           NEW: ${{ steps.bump.outputs.new }}
           BRANCH: ${{ steps.bump.outputs.branch }}
-          BASE: ${{ github.ref_name }}
+          BASE: dev
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
