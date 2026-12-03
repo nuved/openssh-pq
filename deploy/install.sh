@@ -1,24 +1,95 @@
 #!/bin/sh
-# install.sh: add the openssh-pq PPA and install the package on Ubuntu 22.04, 24.04 or 26.04; run it by hand with sudo, or paste it as the "user data" script of a new server.
+# install.sh: install openssh-pq on Ubuntu 22.04, 24.04, 26.04 or Debian 12, 13 (amd64, arm64): from the PPA where it already serves this release, otherwise the signed package from the GitHub release.
+#
+#   curl -fsSL https://raw.githubusercontent.com/nuved/openssh-pq/main/deploy/install.sh | sudo sh
+#   sudo sh install.sh release      # insist on the GitHub release
+#   sudo sh install.sh ppa          # insist on the PPA (Ubuntu only)
 #
 # Port 22 stays as it is; sshd-pq answers on port 4422 with the same logins.
 # Nothing here switches the server over: that is "sudo ssh-pq-switch on",
 # run by a person who can test the new login (see the README).
 set -eu
 
-[ "$(id -u)" -eq 0 ] || { echo "install.sh: run this as root (sudo)." >&2; exit 1; }
-# shellcheck source=/dev/null
-. /etc/os-release
-if [ "${ID:-}" != ubuntu ]; then
-    echo "install.sh: the PPA serves Ubuntu only. On Debian, install the .deb from" >&2
-    echo "https://github.com/nuved/openssh-pq/releases (see the README)." >&2
-    exit 1
-fi
+VERSION=10.6p2-1
+REVISION=1
+# The packaging key that signs SHA256SUMS in the release.
+KEY=0ABD115F2E14E02A3C92AC956FC392034035C167
+RELEASES=https://github.com/nuved/openssh-pq/releases/download
+PPA_URL=https://ppa.launchpadcontent.net/novid/openssh-pq/ubuntu
 
-export DEBIAN_FRONTEND=noninteractive
-apt-get -o DPkg::Lock::Timeout=300 update -q
-apt-get -o DPkg::Lock::Timeout=300 install -y -q software-properties-common
-add-apt-repository -y ppa:novid/openssh-pq
-apt-get -o DPkg::Lock::Timeout=300 update -q
-apt-get -o DPkg::Lock::Timeout=300 install -y -q openssh-pq
-ssh-pq-switch status
+die() { echo "install.sh: $*" >&2; exit 1; }
+apt_get() { apt-get -o DPkg::Lock::Timeout=300 "$@"; }
+
+from_ppa() {
+    [ "$ID" = ubuntu ] || die "the PPA serves Ubuntu only; use: install.sh release"
+    apt_get install -y -q software-properties-common
+    add-apt-repository -y ppa:novid/openssh-pq
+    apt_get update -q
+    apt_get install -y -q openssh-pq
+}
+
+from_release() {
+    apt_get install -y -q gnupg
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    deb=openssh-pq_$VERSION.$target.${REVISION}_$arch.deb
+    for file in "$deb" SHA256SUMS SHA256SUMS.asc; do
+        curl -fsSL -o "$work/$file" "$RELEASES/v$VERSION/$file"
+    done
+    # Whatever the keyserver answers, only a signature by the key pinned
+    # above is accepted.
+    curl -fsSL -o "$work/key.asc" "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$KEY"
+    mkdir -m 700 "$work/gnupg"
+    gpg --batch --homedir "$work/gnupg" --import "$work/key.asc" 2>/dev/null
+    gpg --batch --homedir "$work/gnupg" --status-fd 1 \
+        --verify "$work/SHA256SUMS.asc" "$work/SHA256SUMS" 2>/dev/null |
+        grep -q "^\[GNUPG:\] VALIDSIG $KEY " ||
+        die "SHA256SUMS is not signed by the openssh-pq packaging key; nothing was installed"
+    (cd "$work" && grep " $deb\$" SHA256SUMS | sha256sum -c - >/dev/null) ||
+        die "$deb does not match the signed SHA256SUMS; nothing was installed"
+    echo "install.sh: $deb matches SHA256SUMS, signed by $KEY"
+    apt_get install -y -q "$work/$deb"
+}
+
+# Everything runs from here, so a download cut short runs nothing.
+main() {
+    [ "$(id -u)" -eq 0 ] || die "run this as root (sudo)"
+    # shellcheck source=/dev/null
+    . /etc/os-release
+    case "${ID:-}-${VERSION_ID:-}" in
+        ubuntu-22.04 | ubuntu-24.04 | ubuntu-26.04) target=ubuntu$VERSION_ID ;;
+        debian-12 | debian-13) target=deb$VERSION_ID ;;
+        *) die "no package for ${PRETTY_NAME:-this system} (Ubuntu 22.04, 24.04, 26.04; Debian 12, 13)" ;;
+    esac
+    arch=$(dpkg --print-architecture)
+    case "$arch" in
+        amd64 | arm64) ;;
+        *) die "no package for $arch (amd64, arm64)" ;;
+    esac
+
+    export DEBIAN_FRONTEND=noninteractive
+    apt_get update -q
+    apt_get install -y -q curl ca-certificates
+
+    source=${1:-auto}
+    if [ "$source" = auto ]; then
+        source=release
+        if [ "$ID" = ubuntu ] &&
+            curl -fsSL "$PPA_URL/dists/$VERSION_CODENAME/main/binary-$arch/Packages.gz" 2>/dev/null |
+            gzip -dc 2>/dev/null | grep -qx 'Package: openssh-pq'; then
+            source=ppa
+        fi
+    fi
+    case "$source" in
+        ppa) echo "install.sh: installing from ppa:novid/openssh-pq"; from_ppa ;;
+        release) echo "install.sh: installing from the GitHub release v$VERSION"; from_release ;;
+        *) die "usage: install.sh [ppa|release]" ;;
+    esac
+
+    echo
+    ssh-pq-switch status || true
+    echo
+    echo "sshd-pq answers on port 4422; port 22 is as it was. Next: sudo ssh-pq-switch on"
+}
+
+main "$@"

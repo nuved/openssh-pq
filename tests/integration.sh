@@ -17,6 +17,7 @@ PACKAGE=$(realpath "$1")
 [ -f "$PACKAGE" ] || { echo "Package not found: $PACKAGE" >&2; exit 1; }
 
 TEST_USER=pqtest-int
+DRAFT_USER=pqtest-draft
 PORT=4422
 WORK=$(mktemp -d)
 DAEMON_PID=
@@ -35,6 +36,7 @@ cleanup() {
     ssh-pq-switch strict off >/dev/null 2>&1
     ssh-pq-switch client off >/dev/null 2>&1
     userdel --remove "$TEST_USER" >/dev/null 2>&1
+    userdel --remove "$DRAFT_USER" >/dev/null 2>&1
     [ "$CREATED_POLICY" -eq 1 ] && rm -f /usr/sbin/policy-rc.d
     rm -rf "$WORK"
     exit "$status"
@@ -241,6 +243,17 @@ if SUDO_USER=root ssh-pq-switch strict full 2>/dev/null; then
     fail "strict full accepted for a user without an ML-DSA key"
 fi
 echo "ok   strict full is refused for a user who has no ML-DSA key"
+# OpenSSH 10.5 called the key type ssh-mldsa44-ed25519@openssh.com; a key with
+# that name does not log in here, so it must not count.
+useradd --create-home --shell /bin/sh "$DRAFT_USER"
+DRAFT_HOME=$(getent passwd "$DRAFT_USER" | cut -d: -f6)
+install -d -o "$DRAFT_USER" -g "$DRAFT_USER" -m 0700 "$DRAFT_HOME/.ssh"
+echo "ssh-mldsa44-ed25519@openssh.com AAAAdraftname made-by-10.5" > "$DRAFT_HOME/.ssh/authorized_keys"
+if SUDO_USER=$DRAFT_USER ssh-pq-switch strict full 2>/dev/null; then
+    fail "strict full accepted for a user whose only ML-DSA key has the 10.5 name"
+fi
+userdel --remove "$DRAFT_USER" >/dev/null 2>&1
+echo "ok   strict full is refused when the only ML-DSA key has the name OpenSSH 10.5 gave it"
 expect_login "back to default: existing Ed25519 key" ssh-pq "$WORK/id_ed25519"
 
 step "client switch: plain ssh and ssh-keygen become the new ones"

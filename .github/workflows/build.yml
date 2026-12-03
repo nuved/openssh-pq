@@ -66,14 +66,45 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # deploy/install.sh, as a user runs it, in every release: it downloads the
+  # package from the published GitHub release, checks the signed SHA256SUMS
+  # and installs. Run once from a file and once piped, as the README shows.
+  install-script:
+    name: install-script-${{ matrix.arch }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install from the release in each target
+        run: |
+          for image in ubuntu:22.04 ubuntu:24.04 ubuntu:26.04 debian:12 debian:13; do
+            echo "::group::$image"
+            docker run --rm -v "$PWD/deploy:/deploy:ro" "$image" sh -ec '
+              sh /deploy/install.sh release
+              ssh-pq -V
+              ssh-keygen-pq -q -t mldsa44-ed25519 -N "" -f /tmp/key
+              ssh-pq -Q kex | grep -Fx mlkem768x25519-sha256
+              apt-get purge -y -q openssh-pq >/dev/null
+              cat /deploy/install.sh | sh -s -- release
+              dpkg-query -W openssh-pq'
+            echo "::endgroup::"
+          done
+
   # One name for branch protection to require, whatever the matrix holds.
   all-builds:
     if: always()
-    needs: package
+    needs: [package, install-script]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Every release and architecture built and passed
         env:
-          RESULT: ${{ needs.package.result }}
-        run: test "$RESULT" = success
+          PACKAGE: ${{ needs.package.result }}
+          INSTALL: ${{ needs.install-script.result }}
+        run: test "$PACKAGE" = success && test "$INSTALL" = success

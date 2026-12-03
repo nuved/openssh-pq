@@ -422,7 +422,9 @@ cmd_strict() {
     if [ "$mode" = full ] && [ "$force" -eq 0 ]; then
         user=${SUDO_USER:-root}
         home=$(getent passwd "$user" | cut -d: -f6)
-        if ! grep -qs '^[^#]*ssh-mldsa44-ed25519' "$home/.ssh/authorized_keys" \
+        # The name must end there: a key made by OpenSSH 10.5 is called
+        # ssh-mldsa44-ed25519@openssh.com, and this sshd does not accept it.
+        if ! grep -qs '^[^#]*ssh-mldsa44-ed25519[[:space:]]' "$home/.ssh/authorized_keys" \
             "$home/.ssh/authorized_keys2"; then
             die "$user has no ML-DSA key in $home/.ssh/authorized_keys and would be locked out of sshd-pq. Make one (ssh-keygen-pq -t mldsa44-ed25519), install it, then try again (or pass --force)."
         fi

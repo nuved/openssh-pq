@@ -1,15 +1,17 @@
 #cloud-config
-# Install openssh-pq on a new Ubuntu 22.04, 24.04 or 26.04 server (amd64 or
-# arm64): paste this as "user data" / "cloud config" when you create it.
+# Install openssh-pq on a new Ubuntu 22.04, 24.04, 26.04 or Debian 12, 13
+# server (amd64 or arm64): paste this as "user data" / "cloud config" when you
+# create it. It runs deploy/install.sh, which takes the package from the PPA
+# where that serves the release and otherwise the signed one from GitHub.
 # Port 22 stays as it is; sshd-pq answers on port 4422 with the same logins.
 # Open TCP 4422 in the provider's firewall if you use one, then:
 #     ssh -p 4422 <user>@<server>
 # Nothing here switches the server over: that is "sudo ssh-pq-switch on",
 # run by a person who can test the new login (see the README).
 package_update: true
-apt:
-  sources:
-    openssh-pq:
-      source: "ppa:novid/openssh-pq"
 packages:
-  - openssh-pq
+  - curl
+  - ca-certificates
+runcmd:
+  - curl -fsSL -o /run/openssh-pq-install.sh https://raw.githubusercontent.com/nuved/openssh-pq/main/deploy/install.sh
+  - sh /run/openssh-pq-install.sh

@@ -23,7 +23,15 @@ What the releases have on their own, measured in fresh cloud images in December 
 
 ## Install
 
-> Status on 3 December 2026: the PPA's first builds are still in Launchpad's build queue. Until they're published there, use the releases page (the second way below), which has every package now.
+One command, on any of the five releases, amd64 or arm64:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nuved/openssh-pq/main/deploy/install.sh | sudo sh
+```
+
+It installs from the PPA where the PPA already serves your release, and otherwise downloads the package from the GitHub release and installs it only if it matches the `SHA256SUMS` signed by the packaging key. The same two ways by hand:
+
+> Status on 3 December 2026: the PPA's first builds are still in Launchpad's build queue, so for now the script and you get the package from the releases page.
 
 Ubuntu 22.04, 24.04 and 26.04, amd64 and arm64, from the PPA, which also brings later versions through `apt upgrade`:
 
@@ -117,7 +125,7 @@ sudo ssh-pq-switch strict full   # that, and only ML-DSA hybrid host and user ke
 sudo ssh-pq-switch strict off
 ```
 
-`strict kex` still lets in the stock clients of all five releases; the one of Ubuntu 22.04 (OpenSSH 8.9) then uses sntrup761. `strict full` needs a 10.6 client and an ML-DSA key in `authorized_keys`; it is refused while the user running it has none there.
+`strict kex` still lets in the stock clients of all five releases; the one of Ubuntu 22.04 (OpenSSH 8.9) then uses sntrup761. `strict full` needs a 10.6 client and an ML-DSA key in `authorized_keys`; it is refused while the user running it has none there. A 10.5 client doesn't count: it has the key type under an earlier name (`ssh-mldsa44-ed25519@openssh.com`, which is what macOS ships at the time of writing), and 10.6 doesn't accept keys of that name.
 
 ## What is at risk, and what this changes
 
@@ -217,14 +225,14 @@ The packaging key stays on the maintainer's machine; no copy of it sits in GitHu
 
 ## Installing on many servers
 
-`deploy/` holds the same two commands in the forms people roll servers out with. All of them only install: port 22 stays with the distribution's sshd and `sshd-pq` answers on port 4422. They're for Ubuntu, since that's what the PPA serves.
+`deploy/` holds the install in the forms people roll servers out with. All of them only install: port 22 stays with the distribution's sshd and `sshd-pq` answers on port 4422.
 
-They haven't run against the published PPA yet (its first builds are still queued); so far they've passed syntax checks only. `switch.yml` below has run for real.
+`install.sh` runs in CI in all five releases. The Ansible and Puppet recipes install from the PPA, so they're for Ubuntu and haven't run against it yet (its first builds are still queued); so far they've passed syntax checks only. `switch.yml` below has run for real.
 
 | You use | Take | How |
 |---|---|---|
 | a cloud provider's "user data" or "cloud config" box (Hetzner, AWS, DigitalOcean, Azure, Google Cloud and others that run cloud-init) | `deploy/cloud-init/user-data.yaml` | paste it when you create the server |
-| a provider that only takes a start-up script, or your own shell | `deploy/install.sh` | paste it as the script, or `sudo sh install.sh` |
+| a provider that only takes a start-up script, or your own shell | `deploy/install.sh` | paste it as the script, or run the one command from [Install](#install) |
 | Ansible | `deploy/ansible/install.yml` | `ansible-playbook -i <inventory> deploy/ansible/install.yml` |
 | Puppet | `deploy/puppet/openssh_pq.pp` | needs the `puppetlabs-apt` module; `puppet apply` or include it in a profile |
 
