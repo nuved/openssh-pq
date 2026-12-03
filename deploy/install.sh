@@ -52,6 +52,32 @@ from_release() {
     apt_get install -y -q "$work/$deb"
 }
 
+# Says plainly whether it worked, and fails when it did not.
+report() {
+    state=$(dpkg-query -W -f '${db:Status-Abbrev}${Version}' openssh-pq 2>/dev/null) || state=
+    case "$state" in
+        "ii "*) ;;
+        *) die "openssh-pq is NOT installed; the messages above say why" ;;
+    esac
+    echo
+    echo "ok   openssh-pq ${state#ii } is installed"
+    echo "ok   $(ssh-pq -V 2>&1)"
+    if [ -d /run/systemd/system ]; then
+        systemctl is-active --quiet sshd-pq.service ||
+            die "installed, but sshd-pq.service is NOT running; see: journalctl -u sshd-pq.service"
+        echo "ok   sshd-pq.service is running"
+    else
+        echo "--   systemd is not running here, so sshd-pq was not started"
+    fi
+    echo
+    ssh-pq-switch status || true
+    echo
+    echo "Port 22 is as it was. To try the new server, from your own machine:"
+    echo "    ssh -p 4422 <user>@<this server>"
+    echo "To move port 22 over to it (it goes back by itself unless you confirm):"
+    echo "    sudo ssh-pq-switch on"
+}
+
 # Everything runs from here, so a download cut short runs nothing.
 main() {
     [ "$(id -u)" -eq 0 ] || die "run this as root (sudo)"
@@ -68,6 +94,7 @@ main() {
         *) die "no package for $arch (amd64, arm64)" ;;
     esac
 
+    echo "install.sh: ${PRETTY_NAME:-$ID $VERSION_ID}, $arch"
     export DEBIAN_FRONTEND=noninteractive
     apt_get update -q
     apt_get install -y -q curl ca-certificates
@@ -87,10 +114,7 @@ main() {
         *) die "usage: install.sh [ppa|release]" ;;
     esac
 
-    echo
-    ssh-pq-switch status || true
-    echo
-    echo "sshd-pq answers on port 4422; port 22 is as it was. Next: sudo ssh-pq-switch on"
+    report
 }
 
 main "$@"
