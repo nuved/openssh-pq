@@ -19,8 +19,12 @@ Environment="SSHD_PQ_OPTS=-p 4422"
 EnvironmentFile=-/etc/ssh-pq/sshd-pq.env
 EnvironmentFile=-/run/sshd-pq/trial.env
 ExecStartPre=/usr/sbin/sshd-pq -t -f /etc/ssh-pq/sshd_config
+# The moment the settings were read, so "ssh-pq-switch status" can say when a
+# settings file changed after it.
+ExecStartPre=-/bin/touch /var/lib/openssh-pq/config-read
 ExecStart=/usr/sbin/sshd-pq -D -e -f /etc/ssh-pq/sshd_config $SSHD_PQ_OPTS
 ExecReload=/usr/sbin/sshd-pq -t -f /etc/ssh-pq/sshd_config
+ExecReload=-/bin/touch /var/lib/openssh-pq/config-read
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=5s

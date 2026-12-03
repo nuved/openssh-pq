@@ -3,7 +3,7 @@
 ssh-pq-switch \- move sshd-pq onto the distribution sshd's ports and back
 .SH SYNOPSIS
 .B ssh-pq-switch
-.RB { status | on | confirm | off | strict | client | refresh }
+.RB { status | on | confirm | off | strict | client | reload | refresh }
 .RI [ arguments ]
 .SH DESCRIPTION
 The openssh-pq package installs OpenSSH 10.6 next to the distribution's own.
@@ -67,12 +67,22 @@ the new versions. The distribution's tools in
 .I /usr/bin
 are not touched.
 .TP
-.B refresh
-Rebuild
-.I /etc/ssh-pq/generated
-after
+.B reload
+Run this after changing
 .I /etc/ssh/sshd_config
-changed, and reload sshd-pq.
+or a file in
+.IR /etc/ssh/sshd_config.d :
+sshd-pq and, where it runs, the distribution's sshd read the settings again.
+Each is checked first and left as it runs if its settings are not valid.
+.B status
+says when a settings file changed after sshd-pq last read them.
+.TP
+.B refresh
+The sshd-pq half of
+.BR reload :
+rebuild
+.I /etc/ssh-pq/generated
+and reload sshd-pq.
 .SH FILES
 .TP
 .I /etc/ssh-pq/sshd_config

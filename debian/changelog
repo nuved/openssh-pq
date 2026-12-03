@@ -1,3 +1,14 @@
+openssh-pq (10.6p2-3) unstable; urgency=medium
+
+  * ssh-pq-switch reload: after a change to /etc/ssh/sshd_config, sshd-pq and
+    the distribution's sshd both read the settings again, each checked first.
+  * ssh-pq-switch status says when a settings file changed after sshd-pq last
+    read them, and when the last "on" went back because nobody confirmed it.
+  * ssh-pq-switch confirm, when the trial has already run out, says so and
+    how to start again.
+
+ -- Novid <support@nimanou.com>  Thu, 03 Dec 2026 20:13:48 +0100
+
 openssh-pq (10.6p2-2) unstable; urgency=medium
 
   * ssh-pq-switch strict full: a key that OpenSSH 10.5 made, named

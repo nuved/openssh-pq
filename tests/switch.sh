@@ -79,6 +79,17 @@ expect_logins() {
     printf 'ok   %-46s password login through PAM\n' "$what"
 }
 state() { ssh-pq-switch status | sed -n 's/^server: *\([a-z ]*\)\..*/\1/p'; }
+# How many times status prints a line matching $1.
+status_says() { ssh-pq-switch status | grep -c -- "$1" || true; }
+# A reload is a signal: give the server ten seconds to act on it.
+until_ok() {
+    for _ in $(seq 1 20); do
+        "$@" >/dev/null && return 0
+        sleep 0.5
+    done
+    return 1
+}
+password_refused() { ! password_login "$1"; }
 expect_state() {
     [ "$(state)" = "$1" ] || { ssh-pq-switch status; fail "state is \"$(state)\", expected \"$1\""; }
     echo "ok   state: $1"
@@ -146,6 +157,49 @@ phase1)
     expect_logins 22 "distribution sshd, port 22"
     expect_logins 4422 "sshd-pq, port 4422"
 
+    step "A changed setting: status says so, one reload tells both servers"
+    [ "$(status_says 'to apply: sudo ssh-pq-switch reload')" = 0 ] ||
+        { ssh-pq-switch status; fail "status reports changed settings before any change"; }
+    # Sorts before 00-pqtest.conf, and the first value wins.
+    echo 'PasswordAuthentication no' > /etc/ssh/sshd_config.d/00-a-pqtest.conf
+    [ "$(status_says '00-a-pqtest.conf')" = 1 ] && [ "$(status_says 'to apply: sudo ssh-pq-switch reload')" = 1 ] ||
+        { ssh-pq-switch status; fail "status does not name the changed file and the command"; }
+    echo "ok   status names the changed file and the command"
+    for port in 22 4422; do
+        password_login "$port" >/dev/null || fail "port $port dropped passwords before any reload"
+    done
+    echo "ok   until a reload both servers keep the settings they started with"
+    ssh-pq-switch reload
+    for port in 22 4422; do
+        [ "$(banner "$port")" != none ] || fail "port $port does not answer after reload"
+        until_ok password_refused "$port" || fail "port $port still takes a password after reload"
+        [ "$(key_login "$port")" = ok ] || { tail -n 20 "$DIR/log" >&2; fail "key login on port $port after reload"; }
+    done
+    echo "ok   after one reload ports 22 and 4422 refuse a password and take the key"
+    [ "$(status_says 'to apply: sudo ssh-pq-switch reload')" = 0 ] ||
+        { ssh-pq-switch status; fail "status still reports changed settings after reload"; }
+    rm /etc/ssh/sshd_config.d/00-a-pqtest.conf
+    [ "$(status_says 'to apply: sudo ssh-pq-switch reload')" = 1 ] ||
+        { ssh-pq-switch status; fail "status does not notice a removed settings file"; }
+    ssh-pq-switch reload
+    for port in 22 4422; do
+        until_ok password_login "$port" || fail "port $port takes no password after the setting was taken back"
+    done
+    expect_logins 22 "distribution sshd, setting taken back"
+    expect_logins 4422 "sshd-pq, setting taken back"
+    [ "$(status_says 'to apply: sudo ssh-pq-switch reload')" = 0 ] || fail "status reports changed settings after the second reload"
+    echo "ok   status is quiet again once both servers read the settings"
+    echo 'Bogus yes' > /etc/ssh/sshd_config.d/00-a-pqtest.conf
+    if ssh-pq-switch reload 2>"$DIR/reload.err"; then
+        fail "reload reported success with a settings file no sshd accepts"
+    fi
+    grep -q 'nothing was reloaded' "$DIR/reload.err" || { cat "$DIR/reload.err"; fail "reload failed for another reason"; }
+    expect_logins 22 "distribution sshd, a broken setting refused"
+    expect_logins 4422 "sshd-pq, a broken setting refused"
+    rm /etc/ssh/sshd_config.d/00-a-pqtest.conf
+    ssh-pq-switch reload
+    expect_state "side by side"
+
     step "on: sshd-pq takes port 22, sessions survive"
     ssh-pq-switch on --timeout "$TRIAL"
     armed=$(date +%s)
@@ -174,10 +228,18 @@ phase1)
     expect_logins 22 "distribution sshd again"
     [ "$(units)" = "$(cat "$DIR/units_before")" ] || fail "units changed: $(units)"
     echo "ok   units as before: $(units)"
+    [ "$(status_says 'was not confirmed and went back at')" = 1 ] ||
+        { ssh-pq-switch status; fail "status does not say the trial went back unconfirmed"; }
+    if ssh-pq-switch confirm 2>"$DIR/confirm.err"; then
+        fail "confirm was accepted with no trial running"
+    fi
+    grep -q 'the trial ran out' "$DIR/confirm.err" || { cat "$DIR/confirm.err"; fail "confirm does not say the trial ran out"; }
+    echo "ok   status and confirm both say the trial ran out unconfirmed"
 
     step "on again, left unconfirmed for the reboot"
     ssh-pq-switch on --timeout 3600
     expect_state trial
+    [ "$(status_says 'was not confirmed')" = 0 ] || fail "status still shows the earlier rollback during a new trial"
     expect_banner 22 OpenSSH_10.6
     echo "phase1 passed; reboot now"
     ;;
@@ -185,6 +247,9 @@ phase1)
 phase2)
     step "A reboot ends an unconfirmed trial"
     expect_state "side by side"
+    [ "$(status_says 'was not confirmed; a reboot ended it')" = 1 ] ||
+        { ssh-pq-switch status; fail "status does not say a reboot ended the trial"; }
+    echo "ok   status says a reboot ended the unconfirmed trial"
     expect_banner 22 "$(native_version)"
     expect_banner 4422 OpenSSH_10.6
     expect_logins 22 "distribution sshd after reboot"
@@ -194,6 +259,7 @@ phase2)
     expect_banner 22 OpenSSH_10.6
     key_login 22 'sudo ssh-pq-switch confirm' || { tail -n 20 "$DIR/log" >&2; fail "confirm through sshd-pq"; }
     expect_state switched
+    [ "$(status_says 'was not confirmed')" = 0 ] || fail "status still mentions an unconfirmed trial after confirm"
     [ -e /etc/ssh/sshd_not_to_be_run ] || fail "confirm left no sshd_not_to_be_run marker"
     timers=$(systemctl list-timers --all)
     [[ "$timers" != *ssh-pq-switch-rollback* ]] || fail "the rollback timer is still armed"
@@ -217,6 +283,11 @@ phase3)
     expect_etc_ssh_untouched "while sshd-pq serves port 22"
     expect_banner 22 OpenSSH_10.6
     expect_logins 22 "sshd-pq on port 22 after reboot"
+    ssh-pq-switch reload
+    until_ok key_login 22 || fail "sshd-pq does not answer after a reload while switched"
+    expect_banner 22 OpenSSH_10.6
+    [ "$(systemctl is-active ssh.service || true)" != active ] || fail "reload started the distribution's sshd"
+    echo "ok   reload while switched: sshd-pq read the settings, the distribution's sshd stays stopped"
 
     step "strict kex on the main port"
     ssh-pq-switch strict kex

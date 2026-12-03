@@ -188,7 +188,7 @@ ML-KEM and ML-DSA are the NIST standards FIPS 203 and FIPS 204.
 
 It never edits a file in `/etc/ssh`. `ssh-pq-switch on` stops `ssh.service` and `ssh.socket`. `confirm` disables them and adds the empty marker `/etc/ssh/sshd_not_to_be_run`, the distribution's own off switch for its sshd; without it, cloud-init on Ubuntu 26.04 starts `ssh.service` at boot even though it's disabled. `off` removes the marker and restores the units as they were.
 
-After changing `/etc/ssh/sshd_config`, run `sudo ssh-pq-switch refresh`. The side port and the length of the trial can be set in `/etc/ssh-pq/switch.conf` (`SIDE_PORT=4422`, `TRIAL_SECONDS=300`).
+After changing `/etc/ssh/sshd_config` or a file in `/etc/ssh/sshd_config.d`, run `sudo ssh-pq-switch reload`: both servers read the settings again, each checked first. Until then nothing has changed for logins, and `ssh-pq-switch status` says so, naming the file and the command. It also says when the last `on` went back unconfirmed. The side port and the length of the trial can be set in `/etc/ssh-pq/switch.conf` (`SIDE_PORT=4422`, `TRIAL_SECONDS=300`).
 
 ## Limits
 
