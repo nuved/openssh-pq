@@ -8,6 +8,7 @@
 #   tools/vm/vm.sh test noble            # arm64: build, test, shut down
 #   tools/vm/vm.sh test jammy amd64      # the same, emulated
 #   tools/vm/vm.sh test trixie           # Debian 13 (also: bookworm)
+#   tools/vm/vm.sh test stonking         # Ubuntu 26.10, the interim release
 #   tools/vm/vm.sh up resolute           # just boot it
 #   tools/vm/vm.sh retest                # tests again in the VM a failed run left up
 #   tools/vm/vm.sh ssh [command...]      # into the VM that is up
@@ -49,7 +50,7 @@ vssh() {
 image_source() {
     series=$1 arch=$2
     case "$series" in
-        jammy | noble | resolute)
+        jammy | noble | resolute | stonking)
             base=https://cloud-images.ubuntu.com/$series/current
             echo "ubuntu $base/$series-server-cloudimg-$arch.img $base/SHA256SUMS 256"
             ;;
@@ -59,7 +60,7 @@ image_source() {
             base=https://cloud.debian.org/images/cloud/$series/latest
             echo "debian $base/debian-$number-genericcloud-$arch.qcow2 $base/SHA512SUMS 512"
             ;;
-        *) die "series: jammy, noble, resolute, bookworm or trixie" ;;
+        *) die "series: jammy, noble, resolute, stonking, bookworm or trixie" ;;
     esac
 }
 

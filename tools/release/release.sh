@@ -32,7 +32,7 @@ done
 
 cd "$work/out"
 set -- openssh-pq_*.deb
-[ "$#" -eq 10 ] || die "expected 10 packages (five releases, amd64 and arm64), found $#"
+[ "$#" -eq 12 ] || die "expected 12 packages (six releases, amd64 and arm64), found $#"
 if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "$@" > SHA256SUMS
 else
@@ -43,5 +43,5 @@ gpg --batch --verify SHA256SUMS.asc SHA256SUMS
 
 cd "$ROOT"
 gh release create "$tag" --draft --target "$commit" --title "openssh-pq $tag" \
-    --notes "Packages for Ubuntu 22.04, 24.04 and 26.04 and Debian 12 and 13, amd64 and arm64, built by CI run $run from commit $commit. Check them with: gpg --verify SHA256SUMS.asc SHA256SUMS && sha256sum --ignore-missing -c SHA256SUMS. Then: sudo apt install ./openssh-pq_<version>_<arch>.deb. On Ubuntu, ppa:novid/openssh-pq carries the same version and brings updates by itself." \
+    --notes "Packages for Ubuntu 22.04, 24.04, 26.04 and 26.10 and Debian 12 and 13, amd64 and arm64, built by CI run $run from commit $commit. Check them with: gpg --verify SHA256SUMS.asc SHA256SUMS && sha256sum --ignore-missing -c SHA256SUMS. Then: sudo apt install ./openssh-pq_<version>_<arch>.deb. On Ubuntu, ppa:novid/openssh-pq carries the same version and brings updates by itself." \
     "$work"/out/openssh-pq_*.deb "$work/out/SHA256SUMS" "$work/out/SHA256SUMS.asc"

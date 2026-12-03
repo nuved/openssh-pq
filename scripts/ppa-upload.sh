@@ -27,7 +27,7 @@ if ! gpg --list-secret-keys "$PPA_KEY" >/dev/null 2>&1; then
     exit 1
 fi
 
-[ "$#" -gt 0 ] || set -- jammy noble resolute
+[ "$#" -gt 0 ] || set -- jammy noble resolute stonking
 for series in "$@"; do
     "$ROOT/scripts/build.sh" --source "$series"
     if command -v dput >/dev/null 2>&1; then

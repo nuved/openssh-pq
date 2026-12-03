@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        series: [jammy, noble, resolute, bookworm, trixie]
+        series: [jammy, noble, resolute, stonking, bookworm, trixie]
         arch: [amd64, arm64]
         include:
           - series: jammy
@@ -26,6 +26,8 @@ jobs:
             image: ubuntu:24.04
           - series: resolute
             image: ubuntu:26.04
+          - series: stonking
+            image: ubuntu:26.10
           - series: bookworm
             image: debian:12
           - series: trixie

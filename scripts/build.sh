@@ -6,7 +6,8 @@ usage() {
     cat >&2 <<USAGE
 Usage: scripts/build.sh [--source] [series]
 
-  series    Ubuntu: jammy (22.04), noble (24.04), resolute (26.04)
+  series    Ubuntu: jammy (22.04), noble (24.04), resolute (26.04),
+                    stonking (26.10)
             Debian: bookworm (12), trixie (13)
             default: the release this machine runs
   --source  only the source package, for Launchpad (Ubuntu). Signed with the
@@ -39,10 +40,11 @@ case "$SERIES" in
     jammy) TARGET=ubuntu22.04 ;;
     noble) TARGET=ubuntu24.04 ;;
     resolute) TARGET=ubuntu26.04 ;;
+    stonking) TARGET=ubuntu26.10 ;;
     bookworm) TARGET=deb12 ;;
     trixie) TARGET=deb13 ;;
     *)
-        echo "Unsupported series: ${SERIES:-unknown} (jammy, noble, resolute, bookworm, trixie)" >&2
+        echo "Unsupported series: ${SERIES:-unknown} (jammy, noble, resolute, stonking, bookworm, trixie)" >&2
         exit 2
         ;;
 esac
@@ -63,7 +65,7 @@ if [ "${BASE_DEB_VERSION%%-*}" != "$VERSION" ]; then
     echo "VERSION ($VERSION) and debian/changelog ($BASE_DEB_VERSION) disagree." >&2
     exit 1
 fi
-# ubuntu22.04 < ubuntu24.04 < ubuntu26.04 and deb12 < deb13, so a release
+# ubuntu22.04 < ubuntu24.04 < ubuntu26.04 < ubuntu26.10 and deb12 < deb13, so a release
 # upgrade also upgrades this package.
 DEB_VERSION=${BASE_DEB_VERSION}~${TARGET}.${PPA_REV}
 

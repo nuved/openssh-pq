@@ -1,3 +1,10 @@
+openssh-pq (10.6p2-4) unstable; urgency=medium
+
+  * Packages for Ubuntu 26.10 as well. Its own OpenSSH is 10.5, whose ML-DSA
+    keys carry a name that OpenSSH 10.6 no longer accepts.
+
+ -- Novid <support@nimanou.com>  Thu, 03 Dec 2026 21:49:09 +0100
+
 openssh-pq (10.6p2-3) unstable; urgency=medium
 
   * ssh-pq-switch reload: after a change to /etc/ssh/sshd_config, sshd-pq and
