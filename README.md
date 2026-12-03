@@ -4,7 +4,7 @@
 [![release](https://img.shields.io/github/v/release/nuved/openssh-pq)](https://github.com/nuved/openssh-pq/releases/latest)
 [![licence](https://img.shields.io/github/license/nuved/openssh-pq)](LICENSE)
 
-OpenSSH 10.6p2 for Ubuntu 22.04, 24.04, 26.04 and 26.10 and Debian 12 and 13, installed next to the release's own OpenSSH, with one command to switch a server over to it and back.
+OpenSSH 10.6p2 for Ubuntu 22.04, 24.04, 26.04 and 26.10, Debian 12 and 13, and Rocky Linux and AlmaLinux 9 and 10, installed next to the release's own OpenSSH, with one command to switch a server over to it and back.
 
 The releases ship older OpenSSH versions and keep them for their whole life. This package gives all of them the same current one, with ML-KEM key exchange and ML-DSA keys, and leaves the system's `openssh-server` and `openssh-client` packages alone.
 
@@ -20,11 +20,13 @@ What the releases have on their own, measured in fresh cloud images in December 
 | Ubuntu 26.10 | 10.5p1 | yes, preferred | yes | makes a key named `ssh-mldsa44-ed25519@openssh.com`, which 10.6 refuses |
 | Debian 12 | 9.2p1 | no | yes, preferred | unknown key type |
 | Debian 13 | 10.0p2 | yes, preferred | yes | unknown key type |
+| Rocky Linux 9 | 9.9p1 | built in, but the crypto policy leaves it out | built in, but the crypto policy leaves it out | unknown key type |
+| Rocky Linux 10 | 9.9p1 | yes, preferred | built in, but the crypto policy leaves it out | unknown key type |
 | any of them with openssh-pq | 10.6p2 | yes, preferred | yes | works |
 
 ## Install
 
-One command, on any of the six releases, amd64 or arm64:
+One command, on any of the releases above, amd64 or arm64:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nuved/openssh-pq/main/deploy/install.sh | sudo sh
@@ -41,7 +43,7 @@ sudo add-apt-repository ppa:novid/openssh-pq
 sudo apt install openssh-pq
 ```
 
-Any of the six releases, from the [releases page](https://github.com/nuved/openssh-pq/releases). Launchpad builds for Ubuntu only, so this is the way for Debian 12 and 13. Take the `.deb` for your release and architecture and check it against the signed `SHA256SUMS`:
+Any Ubuntu or Debian release above, from the [releases page](https://github.com/nuved/openssh-pq/releases). Launchpad builds for Ubuntu only, so this is the way for Debian 12 and 13. Take the `.deb` for your release and architecture and check it against the signed `SHA256SUMS`:
 
 ```bash
 base=https://github.com/nuved/openssh-pq/releases/download/v10.6p2-4
@@ -51,6 +53,19 @@ gpg --keyserver keyserver.ubuntu.com --recv-keys 0ABD115F2E14E02A3C92AC956FC3920
 gpg --verify SHA256SUMS.asc SHA256SUMS && sha256sum --ignore-missing -c SHA256SUMS
 sudo apt install "./$deb"
 ```
+
+Rocky Linux and AlmaLinux 9 and 10 (RHEL 9 and 10 take the same package; that hasn't been tried), from the same releases page. Take the `.rpm` for your release and architecture:
+
+```bash
+base=https://github.com/nuved/openssh-pq/releases/download/v10.6p2-5
+rpm=openssh-pq-10.6p2-5.el9.x86_64.rpm    # or el10; x86_64 or aarch64
+curl -fLO "$base/$rpm" -O "$base/SHA256SUMS" -O "$base/SHA256SUMS.asc"
+gpg --keyserver keyserver.ubuntu.com --recv-keys 0ABD115F2E14E02A3C92AC956FC392034035C167
+gpg --verify SHA256SUMS.asc SHA256SUMS && sha256sum --ignore-missing -c SHA256SUMS
+sudo dnf install "./$rpm"
+```
+
+SELinux stays enforcing: the package gives its sshd, its host keys and port 4422 the types the distribution's sshd has, so a login through `sshd-pq` runs in the same context as one on port 22. No firewall is touched. Where firewalld runs, open the port yourself: `sudo firewall-cmd --permanent --add-port=4422/tcp && sudo firewall-cmd --reload`.
 
 Nothing changes on port 22. A second server, `sshd-pq`, starts on port 4422 with the same logins as your normal one: it reads `/etc/ssh/sshd_config`, uses the same PAM rules and `authorized_keys`, and presents the host keys the machine is already known by, plus a new ML-DSA one. Try it from another machine:
 
@@ -108,7 +123,7 @@ Going back is one command at any time, and removing the package does it for you 
 sudo ssh-pq-switch off
 ```
 
-Clients notice nothing except better cryptography: same port, same host keys, same passwords and keys. Which key exchange a client ends up with is the client's choice among what both sides have. Measured against `sshd-pq`: the stock clients of Ubuntu 26.04 and Debian 13 negotiate ML-KEM, those of Ubuntu 24.04 and Debian 12 sntrup761, and the one of Ubuntu 22.04 classical curve25519, because that's what it asks for first.
+Clients notice nothing except better cryptography: same port, same host keys, same passwords and keys. Which key exchange a client ends up with is the client's choice among what both sides have. Measured against `sshd-pq`: the stock clients of Ubuntu 26.04 and Debian 13 negotiate ML-KEM, those of Ubuntu 24.04 and Debian 12 sntrup761, and the one of Ubuntu 22.04 classical curve25519, because that's what it asks for first. Rocky Linux 10's negotiates ML-KEM; Rocky Linux 9's gets curve25519, because its crypto policy offers nothing post-quantum.
 
 ## Post-quantum keys
 
@@ -164,7 +179,7 @@ sudo ssh-pq-switch strict full   # that, and only ML-DSA hybrid host and user ke
 sudo ssh-pq-switch strict off
 ```
 
-`strict kex` still lets in the stock clients of all six releases; the one of Ubuntu 22.04 (OpenSSH 8.9) then uses sntrup761. `strict full` needs a 10.6 client and an ML-DSA key in `authorized_keys`; it is refused while the user running it has none there. A 10.5 client doesn't count: it has the key type under an earlier name (`ssh-mldsa44-ed25519@openssh.com`, which is what macOS ships at the time of writing), and 10.6 doesn't accept keys of that name.
+`strict kex` still lets in the stock clients of the six Ubuntu and Debian releases; the one of Ubuntu 22.04 (OpenSSH 8.9) then uses sntrup761. So is the stock client of Rocky Linux 10, with ML-KEM. The one of Rocky Linux 9 is refused: its crypto policy offers no post-quantum key exchange, although the client has two built in. `strict full` needs a 10.6 client and an ML-DSA key in `authorized_keys`; it is refused while the user running it has none there. A 10.5 client doesn't count: it has the key type under an earlier name (`ssh-mldsa44-ed25519@openssh.com`, which is what macOS ships at the time of writing), and 10.6 doesn't accept keys of that name.
 
 ## What is at risk, and what this changes
 
@@ -185,18 +200,20 @@ ML-KEM and ML-DSA are the NIST standards FIPS 203 and FIPS 204.
 | `/opt/openssh-pq/` | the OpenSSH 10.6p2 build |
 | `/usr/bin/*-pq`, `/usr/sbin/sshd-pq`, `/usr/sbin/ssh-pq-switch` | commands |
 | `/etc/ssh-pq/sshd_config`, `ssh_config` | configuration; your own server settings go in `/etc/ssh-pq/sshd_config.d/*.conf` and win over everything else |
-| `/etc/ssh-pq/generated/` | written by `ssh-pq-switch`: host key list, strict mode, the Include of `/etc/ssh/sshd_config` |
+| `/etc/ssh-pq/generated/` | written by `ssh-pq-switch`: host key list, strict mode, the Include of `/etc/ssh/sshd_config`; on the Red Hat family also copies of the settings files without what OpenSSH 10.6 can't read (see [Limits](#limits)) |
 | `/etc/ssh-pq/ssh_host_mldsa44_ed25519_key` | the new host key |
 | `sshd-pq.service` | the server; `journalctl -u sshd-pq` |
+| Red Hat family only: three SELinux rules and two unit drop-ins | `sshd_exec_t` for `/opt/openssh-pq/sbin/sshd`, `sshd_key_t` for the host keys in `/etc/ssh-pq`, `ssh_port_t` for TCP 4422 (`semanage fcontext -l -C`, `semanage port -l -C`); `sshd.service.d/50-openssh-pq.conf` and the same for `sshd.socket`, which make Red Hat's units honour `/etc/ssh/sshd_not_to_be_run` as Debian's do. Removing the package removes all five |
 
-It never edits a file in `/etc/ssh`. `ssh-pq-switch on` stops `ssh.service` and `ssh.socket`. `confirm` disables them and adds the empty marker `/etc/ssh/sshd_not_to_be_run`, the distribution's own off switch for its sshd; without it, cloud-init on Ubuntu 26.04 starts `ssh.service` at boot even though it's disabled. `off` removes the marker and restores the units as they were.
+It never edits a file in `/etc/ssh`. `ssh-pq-switch on` stops `ssh.service` and `ssh.socket` (`sshd.service` and `sshd.socket` on the Red Hat family). `confirm` disables them and adds the empty marker `/etc/ssh/sshd_not_to_be_run`, the distribution's own off switch for its sshd; without it, cloud-init on Ubuntu 26.04 starts `ssh.service` at boot even though it's disabled. `off` removes the marker and restores the units as they were.
 
-After changing `/etc/ssh/sshd_config` or a file in `/etc/ssh/sshd_config.d`, run `sudo ssh-pq-switch reload`: both servers read the settings again, each checked first. Until then nothing has changed for logins, and `ssh-pq-switch status` says so, naming the file and the command. It also says when the last `on` went back unconfirmed. The side port and the length of the trial can be set in `/etc/ssh-pq/switch.conf` (`SIDE_PORT=4422`, `TRIAL_SECONDS=300`).
+After changing `/etc/ssh/sshd_config` or a file in `/etc/ssh/sshd_config.d`, or after `update-crypto-policies` on the Red Hat family, run `sudo ssh-pq-switch reload`: both servers read the settings again, each checked first. Until then nothing has changed for logins, and `ssh-pq-switch status` says so, naming the file and the command. It also says when the last `on` went back unconfirmed. The side port and the length of the trial can be set in `/etc/ssh-pq/switch.conf` (`SIDE_PORT=4422`, `TRIAL_SECONDS=300`).
 
 ## Limits
 
-- No Kerberos. The build has no GSSAPI, and `ssh-pq-switch on` refuses to switch a server that has `GSSAPIAuthentication yes`.
-- If `/etc/ssh/sshd_config` uses a keyword that only Debian's patched OpenSSH knows, 10.6 can't read it. `sshd-pq` then runs with its own rules (public keys only), says so at install and in `status`, and `on` refuses until that is fixed.
+- No Kerberos in the Debian and Ubuntu packages: that build has no GSSAPI, and `ssh-pq-switch on` refuses to switch a server that has `GSSAPIAuthentication yes`. The RPM is built with Kerberos, as Red Hat's sshd is, but no Kerberos login has been tested, and Red Hat's GSSAPI key exchange is a patch of theirs that upstream OpenSSH doesn't have.
+- Settings that only the distribution's own OpenSSH understands. Where the distribution's sshd accepts its settings and 10.6 stops at a keyword or at a name in an algorithm list, `sshd-pq` follows a copy of the settings without that keyword or name, and `ssh-pq-switch status` and `on` say which. On Rocky Linux that is `GSSAPIKexAlgorithms` and, on 10, the key exchange `mlkem1024nistp384-sha384`, both from the crypto policy. Leaving a name out of a list of allowed algorithms loosens nothing; leaving out a keyword can, if the keyword was a restriction, so read that line of `status` before you switch. Where the distribution's sshd can't vouch for its settings (it rejects them, or it is stopped on Debian, where `sshd -t` then fails), nothing is left out: `sshd-pq` runs with its own rules (public keys only), says so at install and in `status`, and `on` refuses until that is fixed.
+- Red Hat's crypto policy names its own algorithm lists, without ML-DSA and on release 9 without any post-quantum key exchange. `sshd-pq` and `ssh-pq` put the post-quantum ones in front of those lists and keep the rest of the policy (ciphers, MACs, the minimum RSA size). A policy that is meant to forbid them, FIPS for one, is therefore not followed to the letter; that case hasn't been tested.
 - A file that sits under `/etc/ssh` without being named in the configuration (`sshrc`, `shosts.equiv`) is looked for under `/etc/ssh-pq` instead.
 - `ssh-pq-switch on` needs systemd. The package installs and runs without it, for example in a container.
 
@@ -210,14 +227,26 @@ scripts/build.sh                  # for the release you are on
 sudo apt install ./artifacts/*/openssh-pq_*_$(dpkg --print-architecture).deb
 ```
 
+On Rocky Linux or AlmaLinux:
+
+```bash
+sudo dnf install dnf-plugins-core rpm-build gnupg2 && sudo dnf config-manager --set-enabled crb
+sudo dnf builddep rpm/openssh-pq.spec
+scripts/build-rpm.sh              # writes artifacts/el9 or artifacts/el10
+sudo dnf install ./artifacts/el*/openssh-pq-[0-9]*.$(uname -m).rpm
+```
+
+The RPM takes `ssh-pq-switch`, its man page, `sshd_config` and the units from `debian/`, so both formats ship the same files; `rpm/` holds only what differs.
+
 `scripts/fetch.sh` downloads the upstream tarball once and checks it against the SHA-256 pinned in `upstream.sha256` and the OpenSSH release-signing key. The source is built unmodified.
 
-`tests/integration.sh` installs a built package and checks the algorithms, logins with old and new keys and clients, both strict modes and the client switch. `tests/switch.sh` runs the switch against the release's real sshd: the timed rollback, the rollback by reboot, `confirm`, an upgrade of `openssh-server` while switched, `off`, and removal of the package while switched. Both change the machine they run on, so `tools/vm/vm.sh` boots a throwaway Ubuntu or Debian cloud image under QEMU for them:
+`tests/integration.sh` installs a built package and checks the algorithms, logins with old and new keys and clients, both strict modes and the client switch. `tests/switch.sh` runs the switch against the release's real sshd: the timed rollback, the rollback by reboot, `confirm`, an upgrade of `openssh-server` while switched, `off`, and removal of the package while switched. Both change the machine they run on, so `tools/vm/vm.sh` boots a throwaway Ubuntu, Debian, Rocky Linux or AlmaLinux cloud image under QEMU for them:
 
 ```bash
 tools/vm/vm.sh test noble          # 24.04 on the host's architecture
 tools/vm/vm.sh test jammy amd64    # 22.04, emulated on an Apple Silicon Mac
 tools/vm/vm.sh test trixie         # Debian 13
+tools/vm/vm.sh test rocky9         # Rocky Linux 9, SELinux enforcing (also rocky10, alma9, alma10)
 ```
 
 What has passed, each release in a fresh VM with its own sshd on port 22, 65 checks per run (3 December 2026):
@@ -244,7 +273,7 @@ CI builds every release on both architectures in a container and runs `tests/int
 | the OpenSSH tarball | the OpenSSH release key `7168 B983 815A 5EEF 59A4 ADFD 2A3F 414E 7360 60BA` | `scripts/fetch.sh` on every build, together with a pinned SHA-256; the key also travels in the source package as `debian/upstream/signing-key.asc` |
 | each source upload to the PPA | the packaging key `0ABD 115F 2E14 E02A 3C92 AC95 6FC3 9203 4035 C167` (Ed25519) | Launchpad, which refuses an upload not signed by a key of the PPA's owner |
 | the PPA's package index | the PPA's own archive key, made and held by Launchpad | apt on your machine; `add-apt-repository` installs that key for this PPA alone |
-| `SHA256SUMS` of the Debian packages | the packaging key | you, with `gpg --verify` |
+| `SHA256SUMS` of the `.deb` and `.rpm` files on the releases page | the packaging key | you, with `gpg --verify`; the RPMs themselves carry no signature |
 
 Launchpad compiles the binaries on its own builders from the signed source, without network access, so nothing that reaches your machine through the PPA was built on a private computer.
 

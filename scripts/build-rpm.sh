@@ -46,7 +46,14 @@ cp "$UPSTREAM_DIR/openssh-$VERSION.tar.gz" "$UPSTREAM_DIR/openssh-$VERSION.tar.g
 cp "$ROOT/debian/ssh-pq-switch" "$ROOT/debian/ssh-pq-switch.8" \
     "$ROOT/debian/config/sshd_config" "$ROOT/rpm/sshd-pq.pam" \
     "$ROOT/rpm/sshd-not-to-be-run.conf" "$BUILD_DIR/SOURCES/"
-cat "$ROOT/rpm/ssh_config.head" "$ROOT/debian/config/ssh_config" > "$BUILD_DIR/SOURCES/ssh_config"
+# Red Hat's client settings include its crypto policy, which OpenSSH 10.6
+# cannot read as it is; ssh-pq-switch hands them over through a file of its own.
+sed 's|^Include /etc/ssh/ssh_config.d/\*\.conf$|Include /etc/ssh-pq/generated/client/ssh_config|' \
+    "$ROOT/debian/config/ssh_config" > "$BUILD_DIR/SOURCES/ssh_config"
+grep -qx 'Include /etc/ssh-pq/generated/client/ssh_config' "$BUILD_DIR/SOURCES/ssh_config" || {
+    echo "debian/config/ssh_config no longer has the Include line this script replaces." >&2
+    exit 1
+}
 cp "$ROOT/debian/openssh-pq.sshd-pq.service" "$BUILD_DIR/SOURCES/sshd-pq.service"
 cp "$ROOT/debian/openssh-pq.ssh-pq-switch-fallback.service" \
     "$BUILD_DIR/SOURCES/ssh-pq-switch-fallback.service"

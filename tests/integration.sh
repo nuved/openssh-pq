@@ -156,7 +156,7 @@ ssh-pq -Q key | grep -Fx ssh-mldsa44-ed25519
 # Keywords in lowercase, whichever way this sshd prints them.
 /usr/sbin/sshd-pq -T -f /etc/ssh-pq/sshd_config -p "$PORT" |
     awk '{ $1 = tolower($1); print }' > "$WORK/server.conf"
-grep -E '^kexalgorithms mlkem768x25519-sha256,sntrup761x25519-sha512,' "$WORK/server.conf" ||
+grep -E '^kexalgorithms mlkem768x25519-sha256,' "$WORK/server.conf" ||
     fail "post-quantum key exchange is not the server's first choice"
 grep -Fx "hostkey $HOST_KEY" "$WORK/server.conf"
 if [ -s /etc/ssh/ssh_host_ed25519_key ]; then
@@ -250,8 +250,8 @@ if [ -n "$DISTRO_SSH" ]; then
     # policy leaves sntrup761 out of a client that has it.
     distro_kex=$("$DISTRO_SSH" -G 127.0.0.1 2>/dev/null | awk 'tolower($1) == "kexalgorithms" { print $2 }')
     [ -n "$distro_kex" ] || fail "could not read the distribution client's key exchange list"
-    if [[ "$distro_kex" == *sntrup761x25519* ]]; then
-        expect_login "distribution client (it has sntrup761)" "$DISTRO_SSH" "$WORK/id_ed25519"
+    if [[ "$distro_kex" == *sntrup761x25519* || "$distro_kex" == *mlkem768x25519-sha256* ]]; then
+        expect_login "distribution client (it offers a post-quantum one)" "$DISTRO_SSH" "$WORK/id_ed25519"
         case "$(kex_of)" in mlkem* | sntrup*) ;; *) fail "not a post-quantum key exchange: $(kex_of)" ;; esac
     else
         expect_refused "distribution client without a post-quantum key exchange" "$DISTRO_SSH" "$WORK/id_ed25519"

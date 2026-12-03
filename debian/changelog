@@ -1,3 +1,16 @@
+openssh-pq (10.6p2-5) unstable; urgency=medium
+
+  * An RPM for Rocky Linux and AlmaLinux 9 and 10, with the SELinux rules
+    its sshd needs and the same ssh-pq-switch.
+  * ssh-pq-switch: where the distribution's own sshd accepts a keyword or an
+    algorithm name that OpenSSH 10.6 does not have (Red Hat's crypto policy
+    has both), sshd-pq follows the settings without it and status names it.
+    Before, it dropped to its own rules, public keys only.
+  * ssh-pq-switch: where the settings name their own algorithm lists without
+    the post-quantum ones, those are put in front of the list.
+
+ -- Novid <support@nimanou.com>  Thu, 03 Dec 2026 23:52:59 +0100
+
 openssh-pq (10.6p2-4) unstable; urgency=medium
 
   * Packages for Ubuntu 26.10 as well. Its own OpenSSH is 10.5, whose ML-DSA

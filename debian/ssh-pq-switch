@@ -8,6 +8,12 @@ GEN=$ETC/generated
 # A copy of the distribution's settings files without the keywords OpenSSH
 # 10.6 does not know; made only where they have such keywords.
 MIRROR=$GEN/native
+# The same for the client, readable by every user. Not *.conf directly under
+# $GEN: sshd-pq includes those.
+CLIENT_CONFIG=$ETC/ssh_config
+CLIENT_GEN=$GEN/client/ssh_config
+CLIENT_MIRROR=$GEN/client/mirror
+NATIVE_CLIENT_DIR=/etc/ssh/ssh_config.d
 STATE_DIR=/var/lib/openssh-pq
 STATE=$STATE_DIR/state
 # Touched by sshd-pq.service before every start and reload.
@@ -203,15 +209,23 @@ write_policy_native() {
     } | write_file "$GEN/90-policy.conf"
 }
 
-# Copy $NATIVE_CONFIG and every file it includes to $MIRROR, each under its
-# own path, with the Include lines pointing at the copies. File names with
-# spaces are not followed.
-mirror_native() {
-    rm -rf "$MIRROR"
-    (umask 077 && mkdir -p "$MIRROR") || return 1
-    todo=$NATIVE_CONFIG
+# Copy the settings files named by the patterns, and every file they include,
+# to the directory $1, each under its own path, with the Include lines
+# pointing at the copies. $2 is "private" (only root reads the copies) or
+# "as-source" (each copy gets the mode of its file). File names with spaces
+# are not followed.
+mirror_tree() {
+    root=$1
+    access=$2
+    shift 2
+    todo=$*
+    mask=077
+    [ "$access" = as-source ] && mask=022
+    rm -rf "$root"
+    (umask "$mask" && mkdir -p "$root") || return 1
     seen=
     while [ -n "$todo" ]; do
+        # Unquoted on purpose: the patterns expand here.
         # shellcheck disable=SC2086
         set -- $todo
         file=$1
@@ -220,8 +234,8 @@ mirror_native() {
         case " $seen " in *" $file "*) continue ;; esac
         seen="$seen $file"
         [ -f "$file" ] && [ -r "$file" ] || continue
-        (umask 077 && mkdir -p "$MIRROR${file%/*}") || return 1
-        (umask 077 && awk -v mirror="$MIRROR" '
+        (umask "$mask" && mkdir -p "$root${file%/*}") || return 1
+        (umask 077 && awk -v mirror="$root" '
             tolower($1) == "include" {
                 indent = $0
                 sub(/[^ \t].*$/, "", indent)
@@ -235,8 +249,10 @@ mirror_native() {
                 print line
                 next
             }
-            { print }' "$file" > "$MIRROR$file") || return 1
-        # Unquoted on purpose: the patterns of an Include line expand here.
+            { print }' "$file" > "$root$file") || return 1
+        if [ "$access" = as-source ]; then
+            chmod --reference="$file" "$root$file" || return 1
+        fi
         # shellcheck disable=SC2013,SC2046
         for match in $(awk 'tolower($1) == "include" {
                 for (i = 2; i <= NF; i++) {
@@ -258,44 +274,126 @@ native_accepts() {
     [ -x "$NATIVE_SSHD" ] && "$NATIVE_SSHD" -t -f "$NATIVE_CONFIG" >/dev/null 2>&1
 }
 
-# Comment out, in the copies, every line "sshd -t" calls a bad configuration
-# option, until it finds none. Returns 0 when the configuration then passes;
-# the keywords left out are in $left_out.
+# Line $2 of file $1 is an algorithm list with names OpenSSH 10.6 does not
+# have (Red Hat's crypto policy lists mlkem1024nistp384-sha384). Rewrite it
+# without them. Taking a name off a list of what is allowed loosens nothing.
+trim_list() {
+    file=$1
+    line=$2
+    text=$(sed -n "${line}p" "$file")
+    set -f
+    # shellcheck disable=SC2086
+    set -- $text
+    set +f
+    [ "$#" -eq 2 ] || return 1
+    keyword=$1
+    list=$2
+    case "$(printf '%s' "$keyword" | tr '[:upper:]' '[:lower:]')" in
+        kexalgorithms) query=kex ;;
+        ciphers) query=cipher ;;
+        macs) query=mac ;;
+        casignaturealgorithms) query=sig ;;
+        hostkeyalgorithms | pubkeyacceptedalgorithms | pubkeyacceptedkeytypes | \
+            hostbasedacceptedalgorithms | hostbasedacceptedkeytypes) query='key-sig' ;;
+        *) return 1 ;;
+    esac
+    known=$("$PREFIX/bin/ssh" -Q "$query") || return 1
+    sign=
+    case "$list" in
+        [+^-]*) sign=$(printf '%s' "$list" | cut -c1); list=${list#?} ;;
+    esac
+    kept=
+    dropped=
+    set -f
+    old_ifs=$IFS
+    IFS=,
+    for name in $list; do
+        case "$name" in
+            *[*?]*) kept="${kept:+$kept,}$name" ;;
+            *)
+                if printf '%s\n' "$known" | grep -Fxq -e "$name"; then
+                    kept="${kept:+$kept,}$name"
+                else
+                    dropped="$dropped $name"
+                fi
+                ;;
+        esac
+    done
+    IFS=$old_ifs
+    set +f
+    [ -n "$dropped" ] || return 1
+    if [ -n "$kept" ]; then
+        text="$keyword $sign$kept"
+    else
+        text="# OpenSSH 10.6 has none of these: $text"
+    fi
+    awk -v n="$line" -v text="$text" 'NR == n { print text; next } { print }' "$file" > "$file.new" &&
+        chmod --reference="$file" "$file.new" && mv "$file.new" "$file" || return 1
+    for name in $dropped; do
+        case " $left_out " in
+            *" $name($keyword) "*) ;;
+            *) left_out="${left_out:+$left_out }$name($keyword)" ;;
+        esac
+    done
+}
+
+# In the copies under $1, comment out every line the command in "$@" calls a
+# bad configuration option and trim every algorithm list it calls bad, until
+# it finds nothing more. Returns 0 when the command then passes; what was
+# left out is in $left_out.
 filter_mirror() {
+    root=$1
+    shift
     left_out=
     tries=0
     while [ "$tries" -lt 40 ]; do
         tries=$((tries + 1))
-        if error=$("$SSHD" -t -f "$CONFIG" 2>&1); then
+        if error=$("$@" 2>&1); then
             return 0
         fi
+        changed=0
         bad=$(printf '%s\n' "$error" |
-            sed -n "s|^\($MIRROR/[^:]*\): line \([0-9][0-9]*\): Bad configuration option: \(.*\)\$|\1 \2 \3|p")
-        [ -n "$bad" ] || return 1
-        while read -r file line word; do
-            sed -i "${line}s/^/# OpenSSH 10.6 does not know this keyword: /" "$file" || return 1
-            case " $left_out " in *" $word "*) ;; *) left_out="${left_out:+$left_out }$word" ;; esac
-        done <<LINES
+            sed -n "s|^\($root/[^:]*\): line \([0-9][0-9]*\): Bad configuration option: \(.*\)\$|\1 \2 \3|p")
+        if [ -n "$bad" ]; then
+            while read -r file line word; do
+                sed -i "${line}s/^/# OpenSSH 10.6 does not know this keyword: /" "$file" || return 1
+                # The server reports a keyword as written, the client in lowercase.
+                word=$(sed -n "${line}s/^# OpenSSH 10.6 does not know this keyword:[[:space:]]*\([^[:space:]=]*\).*/\1/p" "$file")
+                case " $left_out " in *" $word "*) ;; *) left_out="${left_out:+$left_out }$word" ;; esac
+                changed=1
+            done <<LINES
 $bad
 LINES
+        fi
+        lists=$(printf '%s\n' "$error" |
+            sed -n "s|^\($root/[^ :]*\) line \([0-9][0-9]*\): Bad [^']*'.*|\1 \2|p")
+        if [ -n "$lists" ]; then
+            while read -r file line; do
+                trim_list "$file" "$line" || return 1
+                changed=1
+            done <<LINES
+$lists
+LINES
+        fi
+        [ "$changed" -eq 1 ] || return 1
     done
     return 1
 }
 
-# Where the settings name their own algorithms (an administrator's line, or
-# Red Hat's crypto policy), they name none of the post-quantum ones, and the
-# first value read wins. Then the post-quantum ones go in front of that list.
-write_algorithms() {
-    rm -f "$GEN/30-algorithms.conf"
-    effective=$("$SSHD" -T -f "$CONFIG" 2>/dev/null) || return 0
+# Where settings name their own algorithms (an administrator's line, or Red
+# Hat's crypto policy) without the post-quantum ones, the first value read
+# wins. Prints, for the effective settings on standard input ("sshd -T" or
+# "ssh -G"), the lines that put the post-quantum ones in front of each such
+# list.
+algorithm_lines() {
+    effective=$(cat)
     mldsa=$("$PREFIX/bin/ssh" -Q key | grep mldsa | paste -sd, -)
-    lines=
     kex=$(printf '%s\n' "$effective" | awk 'tolower($1) == "kexalgorithms" { print $2; exit }')
     case ",$kex," in
         ,, | *,mlkem768x25519-sha256,*) ;;
         *)
             rest=$(printf '%s\n' "$kex" | tr ',' '\n' | grep -v -e '^mlkem' -e '^sntrup' | paste -sd, -)
-            lines="KexAlgorithms $PQ_KEX${rest:+,$rest}"
+            echo "KexAlgorithms $PQ_KEX${rest:+,$rest}"
             ;;
     esac
     for keyword in HostKeyAlgorithms PubkeyAcceptedAlgorithms; do
@@ -303,10 +401,14 @@ write_algorithms() {
             awk -v k="$keyword" 'tolower($1) == tolower(k) { print $2; exit }')
         case ",$list," in
             ,, | *,ssh-mldsa44-ed25519,*) ;;
-            *) lines="${lines:+$lines
-}$keyword $mldsa,$list" ;;
+            *) echo "$keyword $mldsa,$list" ;;
         esac
     done
+}
+
+write_algorithms() {
+    rm -f "$GEN/30-algorithms.conf"
+    lines=$("$SSHD" -T -f "$CONFIG" 2>/dev/null | algorithm_lines)
     [ -n "$lines" ] || return 0
     {
         echo "# Written by ssh-pq-switch refresh; do not edit."
@@ -315,6 +417,57 @@ write_algorithms() {
         echo "# post-quantum ones in front of that list."
         printf '%s\n' "$lines"
     } | write_file "$GEN/30-algorithms.conf"
+}
+
+# The client's turn, where its ssh_config asks for it (the RPM's does): the
+# settings in /etc/ssh/ssh_config.d reach ssh-pq through $CLIENT_GEN, as they
+# are or, where OpenSSH 10.6 stops at them, as a filtered copy.
+client_reads() {
+    "$PREFIX/bin/ssh" -F "$CLIENT_CONFIG" -G localhost
+}
+
+write_client() {
+    # $1: the directory whose *.conf to include, or nothing; $2: lines to put first
+    {
+        echo "# Written by ssh-pq-switch refresh; do not edit."
+        if [ -n "${2:-}" ]; then
+            echo "# The settings below name their own algorithms, without the post-quantum"
+            echo "# ones. The first value read wins, so these lines come first."
+            printf '%s\n' "$2"
+        fi
+        if [ -n "$1" ]; then
+            echo "# What the distribution's ssh reads, ssh-pq reads too."
+            echo "Include $1/*.conf"
+        fi
+    } | write_file "$CLIENT_GEN"
+}
+
+refresh_client() {
+    grep -qsx "Include $CLIENT_GEN" "$CLIENT_CONFIG" || return 0
+    client_left_out=
+    mkdir -p "${CLIENT_GEN%/*}" && chmod 0755 "${CLIENT_GEN%/*}" || return 1
+    source_dir=$NATIVE_CLIENT_DIR
+    write_client "$source_dir" ""
+    if error=$(client_reads 2>&1 >/dev/null); then
+        rm -rf "$CLIENT_MIRROR"
+    elif [ -x /usr/bin/ssh ] && /usr/bin/ssh -F /etc/ssh/ssh_config -G localhost >/dev/null 2>&1 &&
+        mirror_tree "$CLIENT_MIRROR" as-source "$NATIVE_CLIENT_DIR/*.conf" &&
+        write_client "$CLIENT_MIRROR$NATIVE_CLIENT_DIR" "" &&
+        filter_mirror "$CLIENT_MIRROR" client_reads; then
+        source_dir=$CLIENT_MIRROR$NATIVE_CLIENT_DIR
+        client_left_out=$left_out
+    else
+        rm -rf "$CLIENT_MIRROR"
+        source_dir=
+        write_client "" ""
+        warn "OpenSSH 10.6 does not accept the client settings in $NATIVE_CLIENT_DIR:"
+        printf '%s\n' "$error" | sed 's/^/    /' >&2
+        warn "ssh-pq and the other -pq tools run without them until that is fixed"
+    fi
+    state_set client_left_out "$client_left_out"
+    lines=$(client_reads 2>/dev/null | algorithm_lines)
+    [ -z "$lines" ] || write_client "$source_dir" "$lines"
+    client_reads >/dev/null 2>&1
 }
 
 write_policy_standalone() {
@@ -352,10 +505,12 @@ refresh() {
         if error=$("$SSHD" -t -f "$CONFIG" 2>&1); then
             policy=native
             rm -rf "$MIRROR"
-        elif printf '%s\n' "$error" | grep -q 'Bad configuration option' &&
-            native_accepts && mirror_native && write_policy_native "$MIRROR$NATIVE_CONFIG" && filter_mirror; then
-            # Keywords of the distribution's own sshd: sshd-pq reads the
-            # settings without them.
+        elif printf '%s\n' "$error" | grep -q 'Bad ' &&
+            native_accepts && mirror_tree "$MIRROR" private "$NATIVE_CONFIG" &&
+            write_policy_native "$MIRROR$NATIVE_CONFIG" &&
+            filter_mirror "$MIRROR" "$SSHD" -t -f "$CONFIG"; then
+            # Keywords and algorithms of the distribution's own sshd:
+            # sshd-pq reads the settings without them.
             policy=native
         else
             rm -rf "$MIRROR"
@@ -377,6 +532,7 @@ refresh() {
         write_policy_standalone
     fi
     state_set policy "$policy"
+    refresh_client || warn "ssh-pq cannot read its settings; \"ssh-pq -G localhost\" says why"
 
     if ! error=$("$SSHD" -t -f "$CONFIG" 2>&1); then
         warn "the sshd-pq configuration is not valid:"
@@ -413,8 +569,11 @@ reload_native() {
 # or removed from a directory shows as the directory.
 changed_settings() {
     [ -e "$CONFIG_READ" ] || return 0
+    # The client's settings count only where ssh-pq reads a copy of them.
+    client_dir=
+    [ -d "$CLIENT_MIRROR" ] && client_dir=$NATIVE_CLIENT_DIR
     for path in "$NATIVE_CONFIG" /etc/ssh/sshd_config.d /etc/crypto-policies/back-ends \
-        "$CONFIG" "$ETC/sshd_config.d"; do
+        "$CONFIG" "$ETC/sshd_config.d" $client_dir; do
         [ -e "$path" ] || continue
         find "$path" -maxdepth 1 \( -type f -o -type d \) -newer "$CONFIG_READ" 2>/dev/null
     done | sort -u
@@ -549,7 +708,7 @@ cmd_on() {
 
     left_out=$(state_get left_out)
     if [ -n "$left_out" ]; then
-        say "sshd-pq reads $NATIVE_CONFIG without the keywords OpenSSH 10.6 does not know: $left_out"
+        say "sshd-pq reads $NATIVE_CONFIG without what OpenSSH 10.6 does not know: $left_out"
         say ""
     fi
     cat <<EOF
@@ -726,7 +885,7 @@ cmd_status() {
             say "logins:      as in $NATIVE_CONFIG"
             left_out=$(state_get left_out)
             if [ -n "$left_out" ]; then
-                say "             without the keywords OpenSSH 10.6 does not know: $left_out"
+                say "             without what OpenSSH 10.6 does not know: $left_out"
             fi
             ;;
         *) say "logins:      own rules, public keys only" ;;
@@ -745,6 +904,10 @@ cmd_status() {
         say "client:      ssh is the new one ($LOCAL_BIN/ssh)"
     else
         say "client:      ssh is the distribution's; the new one is ssh-pq"
+    fi
+    client_left_out=$(state_get client_left_out)
+    if [ -n "$client_left_out" ]; then
+        say "             ssh-pq reads $NATIVE_CLIENT_DIR without what OpenSSH 10.6 does not know: $client_left_out"
     fi
 }
 
