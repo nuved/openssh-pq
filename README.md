@@ -151,7 +151,7 @@ ssh-copy-id -i ~/.ssh/id_mldsa44_ed25519_pq.pub <user>@<server>     # Apple's sc
 
 Apple's stays at `/usr/bin/ssh`. Homebrew's `bin` usually comes first in PATH, so after the install a plain `ssh` is the Homebrew one; `ssh -V` says which you have, and `brew uninstall openssh` takes it away again. Homebrew's build has no Keychain support (`UseKeychain` in `~/.ssh/config` is Apple's), and the `ssh-agent` macOS starts is Apple's 10.5, so name the ML-DSA key with `-i` or `IdentityFile`.
 
-Checked on 3 December 2026: Homebrew's 10.6p2 bottle makes keys named `ssh-mldsa44-ed25519`, and the 10.6 source has no other name for the type. A login from a Mac with such a key hasn't been run here yet.
+Checked on 3 December 2026: Homebrew's 10.6p2 bottle makes keys named `ssh-mldsa44-ed25519`, and the 10.6 source has no other name for the type. A login from a Mac with a key made by Homebrew's 10.6p2 got in to `sshd-pq` on the Hetzner server the same day, with no password.
 
 ## Refuse everything that is not post-quantum
 
@@ -169,9 +169,11 @@ sudo ssh-pq-switch strict off
 
 Two different things in SSH depend on mathematics a large quantum computer would break.
 
-The key exchange protects the session's contents. Someone who records your traffic today can decrypt it once such a computer exists, so this is the part worth fixing now. A hybrid key exchange (ML-KEM-768 or sntrup761, each combined with X25519) fixes it, and stays as strong as X25519 if the newer half turns out to have a flaw.
+The key exchange protects the session's contents. Someone who records your traffic today can decrypt it once such a computer exists, so this is the part worth fixing now. A hybrid key exchange (ML-KEM-768 or sntrup761, each combined with X25519) fixes it. An attacker has to break both halves: it stays as strong as X25519 if the newer half turns out to have a flaw, and as strong as the newer half if X25519 does.
 
-Host and user keys only prove identity while you connect. Forging them needs the quantum computer to exist at that moment, so there is more time. `ssh-mldsa44-ed25519` keys (ML-DSA-44 combined with Ed25519) are the preparation for that day.
+Host and user keys prove identity while you connect. The usual reasoning was that forging them needs the quantum computer to exist at that moment, so there was more time. In the first days of December 2026 that got shorter: an NSA advisory told operators to "immediately accelerate the transition to post-quantum cryptography", and its list of algorithms to find and replace names EdDSA, which covers Ed25519. Filippo Valsorda [reads it](https://words.filippo.io/nsa-advisory/) as a sign that 256-bit curves "are likely broken or significantly weaker than we thought". That is his inference, not something the advisory says, and a joint government statement says the advances "do not present an immediate and widespread threat". His advice for SSH is to update OpenSSH to 10.6 and rotate to `ssh-mldsa44-ed25519` keys (ML-DSA-44 combined with Ed25519).
+
+No release this package serves ships 10.6, so that advice is what it is for: `ssh-keygen-pq -t mldsa44-ed25519` for the keys, then `ssh-pq-switch strict full` once every account that must get in has one.
 
 ML-KEM and ML-DSA are the NIST standards FIPS 203 and FIPS 204.
 
@@ -223,15 +225,15 @@ What has passed, each release in a fresh VM with its own sshd on port 22, 65 che
 
 The picture is drawn from the log of a real run by `tools/readme-images/test-run.py`; every line in it is copied from that log.
 
-| Release | arm64 VM, all tests | amd64 |
+| Release | arm64 VM, all tests | amd64 VM (emulated), all tests |
 | --- | --- | --- |
-| Ubuntu 22.04 | passed | build and login tests in CI |
-| Ubuntu 24.04 | passed | build and login tests in CI |
-| Ubuntu 26.04 | passed | build and login tests in CI |
-| Debian 12 | passed | build and login tests in CI |
-| Debian 13 | passed | build and login tests in CI |
+| Ubuntu 22.04 | passed | passed |
+| Ubuntu 24.04 | passed | passed |
+| Ubuntu 26.04 | passed | passed |
+| Debian 12 | passed | passed |
+| Debian 13 | passed | passed |
 
-CI builds every release on both architectures in a container and runs `tests/integration.sh`. A container has no systemd, so on amd64 the switch itself is proven only once a row says so.
+CI builds every release on both architectures in a container and runs `tests/integration.sh`. A container has no systemd, so the switch itself is proven by the VM runs in the table; the amd64 ones are from 3 December 2026.
 
 ## Who signs what
 
