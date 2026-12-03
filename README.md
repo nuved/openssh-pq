@@ -77,6 +77,8 @@ ssh -v -p 4422 <user>@<server> true 2>&1 | grep -E 'remote software version|kex:
 
 With a client from OpenSSH 10.0 on, that prints `OpenSSH_10.6` and `mlkem768x25519-sha256`. An OpenSSH 9.x client prints `sntrup761x25519-sha512`, which is post-quantum too.
 
+On a real server, 3 December 2026: a new Hetzner Cloud machine with Ubuntu 26.04 (amd64) took the one-command install, and `ssh-pq-switch status` reported `sshd-pq.service is active` beside the distribution's sshd. After `ssh-pq-switch on`, port 22 answered `SSH-2.0-OpenSSH_10.6` from outside where it had said `OpenSSH_10.2p1 Ubuntu`; the trial wasn't confirmed, and after its 300 seconds port 22 was the distribution's again with `sshd-pq` back on 4422.
+
 ## Switch the server over
 
 ```bash
@@ -90,6 +92,14 @@ sudo ssh-pq-switch confirm
 ```
 
 If you don't, because the login failed or you got cut off, a systemd timer puts everything back after five minutes. A reboot puts it back too. After `confirm`, if `sshd-pq` ever fails to start (a bad line in a config file, say), systemd runs `ssh-pq-switch off` by itself and the release's sshd takes the ports again. `confirm` is refused from a session that came in through the old server, since that session proves nothing about the new one.
+
+The new login has to be a new connection from your own machine: a new terminal window there, then `ssh` to the server again. A second shell inside the session you already had doesn't count, and `confirm` says so:
+
+```
+ssh-pq-switch: this login came in through the old sshd, so it proves nothing about the new one. Log in again in a new terminal and confirm there (or pass --force).
+```
+
+Five minutes too short? `sudo ssh-pq-switch on --timeout 900` gives fifteen.
 
 Going back is one command at any time, and removing the package does it for you first:
 
@@ -114,6 +124,34 @@ sudo ssh-pq-switch client off    # the release's tools again
 ```
 
 This only adds links in `/usr/local/bin`, which comes before `/usr/bin` in a normal PATH. The release's binaries in `/usr/bin` stay where they are, so anything that calls `/usr/bin/ssh` by its full path keeps the old client.
+
+## Your own machine: keys, and a Mac
+
+The key you log in with today keeps working, before and after the switch and under `strict kex`: `sshd-pq` reads the same `authorized_keys`. Adding one is the usual command, from your machine:
+
+```bash
+ssh-copy-id -i ~/.ssh/id_ed25519.pub <user>@<server>
+```
+
+An ML-DSA key needs a 10.6 client on the machine you log in from. OpenSSH 10.5 has the key type too, under an earlier name, and 10.6 doesn't know that name:
+
+| Made by | First word of the `.pub` file | `sshd-pq` accepts it |
+|---|---|---|
+| OpenSSH 10.6 | `ssh-mldsa44-ed25519` | yes |
+| OpenSSH 10.5 (what macOS ships at the time of writing) | `ssh-mldsa44-ed25519@openssh.com` | no |
+
+So on a Mac, `ssh-keygen -t mldsa44-ed25519` with Apple's ssh makes a key this server refuses. Homebrew has 10.6p2, and it sits next to Apple's the way `openssh-pq` sits next to the distribution's:
+
+```bash
+brew install openssh
+/opt/homebrew/bin/ssh-keygen -t mldsa44-ed25519 -f ~/.ssh/id_mldsa44_ed25519_pq
+/opt/homebrew/bin/ssh-copy-id -i ~/.ssh/id_mldsa44_ed25519_pq.pub <user>@<server>
+/opt/homebrew/bin/ssh -i ~/.ssh/id_mldsa44_ed25519_pq <user>@<server>
+```
+
+Apple's stays at `/usr/bin/ssh`. Homebrew's `bin` usually comes first in PATH, so after the install a plain `ssh` is the Homebrew one; `ssh -V` says which you have, and `brew uninstall openssh` takes it away again. Homebrew's build has no Keychain support (`UseKeychain` in `~/.ssh/config` is Apple's), and the `ssh-agent` macOS starts is Apple's 10.5, so name the ML-DSA key with `-i` or `IdentityFile`.
+
+Checked on 3 December 2026: Homebrew's 10.6p2 bottle makes keys named `ssh-mldsa44-ed25519`, and the 10.6 source has no other name for the type. A login from a Mac with such a key hasn't been run here yet.
 
 ## Refuse everything that is not post-quantum
 
