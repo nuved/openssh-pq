@@ -108,8 +108,8 @@ ensure_host_key() {
     chmod 0600 "$2" && chmod 0644 "$2.pub"
 }
 
-# "sshd -T" spells its keywords in lowercase up to OpenSSH 10.5 and as
-# written in sshd_config(5) from 10.6 on; every reader here accepts both.
+# "sshd -T" spells its keywords in lowercase in older releases and as written
+# in sshd_config(5) in newer ones; every reader here accepts both.
 native_host_keys() {
     keys=
     if [ -x "$NATIVE_SSHD" ] && [ -r "$NATIVE_CONFIG" ]; then

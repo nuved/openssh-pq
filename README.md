@@ -131,7 +131,7 @@ scripts/build.sh                  # for the release you are on
 sudo apt install ./artifacts/*/openssh-pq_*_$(dpkg --print-architecture).deb
 ```
 
-`scripts/fetch.sh` downloads the upstream tarball once and checks it against a pinned SHA-256 and the OpenSSH release-signing key. The source is built unmodified.
+`scripts/fetch.sh` downloads the upstream tarball once and checks it against the SHA-256 pinned in `upstream.sha256` and the OpenSSH release-signing key. The source is built unmodified.
 
 `tests/integration.sh` installs a built package and checks the algorithms, logins with old and new keys and clients, both strict modes and the client switch. `tests/switch.sh` runs the switch against the release's real sshd: the timed rollback, the rollback by reboot, `confirm`, an upgrade of `openssh-server` while switched, `off`, and removal of the package while switched. Both change the machine they run on, so `tools/vm/vm.sh` boots a throwaway Ubuntu or Debian cloud image under QEMU for them:
 
@@ -180,6 +180,17 @@ PPA_KEY=<fingerprint> PPA_SIGN_COMMAND=$PWD/tools/ppa/gpg-keychain scripts/ppa-u
 ```
 
 The packaging key stays on the maintainer's machine; no copy of it sits in GitHub secrets, so no workflow can sign an upload. To upload the same OpenSSH again after a packaging change, raise `PPA_REV`.
+
+## When OpenSSH publishes a new release
+
+Every Monday the `upstream` workflow compares `VERSION` with the newest portable release on cdn.openbsd.org. When there is a newer one it runs `scripts/bump-upstream.sh`, which downloads the tarball, verifies its signature by the OpenSSH release key, pins its SHA-256 in `upstream.sha256`, adds a `debian/changelog` entry and updates the version wherever it's written out. The result arrives as a pull request with the build workflow already running on it.
+
+From there a person takes over, on purpose. This package replaces the program people log in through, so nothing reaches the PPA without someone reading the release notes, merging, and signing the upload with a key that isn't stored on GitHub:
+
+```bash
+git pull
+PPA_KEY=<fingerprint> scripts/ppa-upload.sh
+```
 
 ## Credits and licence
 

@@ -1,6 +1,8 @@
 name: upstream
 
-# Goes red when OpenSSH publishes a release newer than the one packaged here.
+# Every Monday: when OpenSSH has published a release newer than the one
+# packaged here, verify it, prepare the move as a pull request and start the
+# build workflow on it. Merging, signing and uploading stay with a person.
 
 on:
   schedule:
@@ -11,11 +13,62 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  bump:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
+    permissions:
+      contents: write        # push the branch with the bump
+      pull-requests: write   # open the pull request
+      actions: write         # start the build workflow on that branch
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: scripts/check-upstream.sh
+
+      - name: Prepare the move to the newest release
+        id: bump
+        run: |
+          old=$(tr -d '[:space:]' < VERSION)
+          new=$(scripts/check-upstream.sh --latest)
+          echo "old=$old" >> "$GITHUB_OUTPUT"
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+          if [ "$old" = "$new" ]; then
+            echo "OpenSSH $old is the newest release."
+            exit 0
+          fi
+          branch=upstream-$new
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "Branch $branch exists already; nothing to do."
+            exit 0
+          fi
+          # The tarball is pinned only after its signature by the OpenSSH
+          # release key has been verified (scripts/fetch.sh --pin).
+          scripts/bump-upstream.sh "$new"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+      - name: Open the pull request and start the build
+        if: steps.bump.outputs.branch != ''
+        env:
+          OLD: ${{ steps.bump.outputs.old }}
+          NEW: ${{ steps.bump.outputs.new }}
+          BRANCH: ${{ steps.bump.outputs.branch }}
+          BASE: ${{ github.ref_name }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -b "$BRANCH"
+          git add -A
+          git commit -m "Move to OpenSSH $NEW" -m "Prepared by the upstream workflow: scripts/bump-upstream.sh verified the tarball's signature by the OpenSSH release key, pinned its SHA-256 and replaced $OLD with $NEW where the version is written out."
+          git push origin "$BRANCH"
+          gh pr create --base "$BASE" --head "$BRANCH" \
+            --title "Move to OpenSSH $NEW" \
+            --body "OpenSSH $NEW is out; this repository packages $OLD.
+
+          The tarball's signature by the OpenSSH release key was verified before its SHA-256 was pinned in upstream.sha256. Read the OpenSSH $NEW release notes for changed defaults and removed options before merging.
+
+          The build workflow was started on this branch: it builds every release on amd64 and arm64 and runs tests/integration.sh. The switch itself is tested with tools/vm/vm.sh.
+
+          After merging, the packages still have to be signed and uploaded by the maintainer: scripts/ppa-upload.sh for the PPA, tools/release/release.sh for Debian."
+          # A pull request opened with the workflow token starts no workflows
+          # by itself, so the build is started here.
+          gh workflow run build.yml --ref "$BRANCH"
