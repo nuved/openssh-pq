@@ -11,7 +11,7 @@
 set -eu
 
 # Named apart from what /etc/os-release sets (VERSION, ID and others).
-PQ_VERSION=10.6p2-1
+PQ_VERSION=10.6p2-2
 PQ_REVISION=1
 # The packaging key that signs SHA256SUMS in the release.
 KEY=0ABD115F2E14E02A3C92AC956FC392034035C167
