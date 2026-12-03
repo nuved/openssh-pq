@@ -1,8 +1,14 @@
 # openssh-pq
 
+[![build](https://github.com/nuved/openssh-pq/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/nuved/openssh-pq/actions/workflows/build.yml)
+[![release](https://img.shields.io/github/v/release/nuved/openssh-pq)](https://github.com/nuved/openssh-pq/releases/latest)
+[![licence](https://img.shields.io/github/license/nuved/openssh-pq)](LICENSE)
+
 OpenSSH 10.6p2 for Ubuntu 22.04, 24.04 and 26.04 and Debian 12 and 13, installed next to the release's own OpenSSH, with one command to switch a server over to it and back.
 
 The releases ship older OpenSSH versions and keep them for their whole life. This package gives all of them the same current one, with ML-KEM key exchange and ML-DSA keys, and leaves the system's `openssh-server` and `openssh-client` packages alone.
+
+<img src="docs/img/side-by-side.svg" alt="After install the distribution's sshd keeps port 22 and sshd-pq answers on port 4422 with the same logins; after ssh-pq-switch on and confirm, sshd-pq serves port 22 and the distribution's sshd is stopped but still installed" width="880">
 
 What the releases have on their own, measured in fresh cloud images in December 2026:
 
@@ -44,6 +50,24 @@ ssh -p 4422 you@server
 ```
 
 `ssh-pq-switch status` shows what serves which port.
+
+## See it work
+
+On the server, the release's own tool can't make the new key type and the new one can:
+
+```bash
+ssh-keygen -t mldsa44-ed25519 -N '' -f /tmp/stock-key      # unknown key type mldsa44-ed25519
+ssh-keygen-pq -t mldsa44-ed25519 -N '' -f /tmp/pq-key      # works
+sudo ssh-pq-switch status
+```
+
+From your own machine, log in through port 4422 and look at what was negotiated:
+
+```bash
+ssh -v -p 4422 <user>@<server> true 2>&1 | grep -E 'remote software version|kex: algorithm'
+```
+
+With a client from OpenSSH 10.0 on, that prints `OpenSSH_10.6` and `mlkem768x25519-sha256`. An OpenSSH 9.x client prints `sntrup761x25519-sha512`, which is post-quantum too.
 
 ## Switch the server over
 
@@ -148,6 +172,10 @@ tools/vm/vm.sh test trixie         # Debian 13
 ```
 
 What has passed, each release in a fresh VM with its own sshd on port 22, 65 checks per run (3 December 2026):
+
+<img src="docs/img/test-run.svg" alt="Excerpt of a test run on Ubuntu 24.04: the stock release cannot make an ML-DSA key; with openssh-pq, logins use ML-KEM, sftp and scp carry files unchanged, the switch moves port 22 and back, and /etc/ssh stays byte for byte the same; 70 checks passed" width="880">
+
+The picture is drawn from the log of a real run by `tools/readme-images/test-run.py`; every line in it is copied from that log.
 
 | Release | arm64 VM, all tests | amd64 |
 | --- | --- | --- |

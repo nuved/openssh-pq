@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 748" width="920" height="748" role="img" aria-labelledby="t d">
+  <title id="t">tools/vm/vm.sh test noble: Ubuntu 24.04.5 LTS aarch64, 3 December 2026, 70 checks passed (excerpt)</title>
+  <desc id="d">Excerpt of the test log: the stock release cannot make an ML-DSA key; with openssh-pq, logins use ML-KEM, files transfer unchanged, the switch moves port 22 and back, and /etc/ssh stays byte for byte the same.</desc>
+  <rect x="0.5" y="0.5" width="919" height="747" rx="8" fill="#0d1117" stroke="#30363d"/>
+  <path d="M0.5 34 V8.5 a8 8 0 0 1 8 -8 H911.5 a8 8 0 0 1 8 8 V34 z" fill="#161b22" stroke="#30363d"/>
+  <circle cx="20" cy="17" r="5.5" fill="#ff5f57"/>
+  <circle cx="38" cy="17" r="5.5" fill="#febc2e"/>
+  <circle cx="56" cy="17" r="5.5" fill="#28c840"/>
+  <text x="84" y="21" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#8b949e">tools/vm/vm.sh test noble: Ubuntu 24.04.5 LTS aarch64, 3 December 2026, 70 checks passed (excerpt)</text>
+  <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" xml:space="preserve">
+    <text x="18" y="58" fill="#f0f6fc" font-weight="bold">### Before: what the stock release can do</text>
+    <text x="18" y="76" fill="#c9d1d9">OpenSSH_9.6p1 Ubuntu-3ubuntu13.20, OpenSSL 3.0.13 30 Jan 2024</text>
+    <text x="18" y="94" fill="#c9d1d9">stock: ssh-keygen -t mldsa44-ed25519 fails: unknown key type mldsa44-ed25519</text>
+    <text x="18" y="121" fill="#79c0ff" font-weight="bold">== Default mode: post-quantum where the client can, nobody shut out</text>
+    <text x="18" y="139" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   new client, ML-DSA key                                     kex=mlkem768x25519-sha256 hostkey=ssh-ed25519</text>
+    <text x="18" y="157" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   distribution client, existing Ed25519 key                  kex=sntrup761x25519-sha512@openssh.com hostkey=ssh-ed25519</text>
+    <text x="18" y="184" fill="#79c0ff" font-weight="bold">== File transfer: sftp and scp, which Ansible, rsync and backups ride on</text>
+    <text x="18" y="202" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   new client, ML-DSA key                                     sftp and scp, both ways, unchanged</text>
+    <text x="18" y="220" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   distribution client, existing Ed25519 key                  sftp and scp, both ways, unchanged</text>
+    <text x="18" y="247" fill="#79c0ff" font-weight="bold">== strict full: ML-DSA hybrid keys only</text>
+    <text x="18" y="265" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   new client, ML-DSA key                                     kex=mlkem768x25519-sha256 hostkey=ssh-mldsa44-ed25519</text>
+    <text x="18" y="283" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   existing Ed25519 key                                       refused</text>
+    <text x="18" y="310" fill="#79c0ff" font-weight="bold">== Side by side</text>
+    <text x="18" y="328" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   port 22    SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20</text>
+    <text x="18" y="346" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   port 4422  SSH-2.0-OpenSSH_10.6</text>
+    <text x="18" y="373" fill="#79c0ff" font-weight="bold">== on: sshd-pq takes port 22, sessions survive</text>
+    <text x="18" y="391" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   state: trial</text>
+    <text x="18" y="409" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   port 22    SSH-2.0-OpenSSH_10.6</text>
+    <text x="18" y="427" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   confirm refused from a session of the old sshd</text>
+    <text x="18" y="454" fill="#79c0ff" font-weight="bold">== Not confirmed: it goes back by itself</text>
+    <text x="18" y="472" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   port 22    SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20</text>
+    <text x="18" y="499" fill="#79c0ff" font-weight="bold">== on, then confirm from a login through sshd-pq</text>
+    <text x="18" y="517" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   state: switched</text>
+    <text x="18" y="544" fill="#79c0ff" font-weight="bold">== The confirmed switch survives a reboot</text>
+    <text x="18" y="562" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   /etc/ssh is byte for byte as at the start (while sshd-pq serves port 22, 12 files)</text>
+    <text x="18" y="589" fill="#79c0ff" font-weight="bold">== A configuration that 10.6 rejects: systemd hands port 22 back</text>
+    <text x="18" y="607" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   port 22    SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20</text>
+    <text x="18" y="634" fill="#79c0ff" font-weight="bold">== off: the distribution's sshd is back</text>
+    <text x="18" y="652" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   /etc/ssh is byte for byte as at the start (after trial, rollbacks, confirm, reboots, fallback and off, 12 files)</text>
+    <text x="18" y="679" fill="#79c0ff" font-weight="bold">== Removing the package while switched hands port 22 back first</text>
+    <text x="18" y="697" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   /etc/ssh is byte for byte as at the start (after removing the package, 12 files)</text>
+    <text x="18" y="724" fill="#f0f6fc" font-weight="bold">### PASSED: noble arm64.</text>
+  </g>
+</svg>

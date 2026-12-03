@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 400" width="880" height="400" role="img" aria-labelledby="t d" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="t">How openssh-pq sits next to the distribution's sshd</title>
+  <desc id="d">After install the distribution's sshd keeps port 22 and sshd-pq answers on port 4422 with the same logins. After ssh-pq-switch on and confirm, sshd-pq serves port 22 and the distribution's sshd is stopped but still installed.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#57606a"/></marker>
+  </defs>
+  <rect x="1" y="1" width="878" height="398" rx="10" fill="#f6f8fa" stroke="#d0d7de"/>
+  <line x1="440" y1="24" x2="440" y2="330" stroke="#d0d7de"/>
+
+  <!-- left: after install -->
+  <text x="40" y="44" font-size="16" font-weight="600" fill="#1f2328">After install: side by side</text>
+  <rect x="40" y="76" width="92" height="34" rx="17" fill="#ffffff" stroke="#8c959f"/>
+  <text x="86" y="98" font-size="14" text-anchor="middle" fill="#1f2328">port 22</text>
+  <line x1="134" y1="93" x2="196" y2="93" stroke="#57606a" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="200" y="66" width="212" height="54" rx="6" fill="#ffffff" stroke="#8c959f"/>
+  <text x="306" y="89" font-size="14" font-weight="600" text-anchor="middle" fill="#1f2328">the distribution's sshd</text>
+  <text x="306" y="108" font-size="12" text-anchor="middle" fill="#57606a">unchanged (9.6 on Ubuntu 24.04)</text>
+
+  <rect x="40" y="156" width="92" height="34" rx="17" fill="#ffffff" stroke="#8c959f"/>
+  <text x="86" y="178" font-size="14" text-anchor="middle" fill="#1f2328">port 4422</text>
+  <line x1="134" y1="173" x2="196" y2="173" stroke="#57606a" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="200" y="146" width="212" height="54" rx="6" fill="#dafbe1" stroke="#1a7f37"/>
+  <text x="306" y="169" font-size="14" font-weight="600" text-anchor="middle" fill="#1f2328">sshd-pq</text>
+  <text x="306" y="188" font-size="12" text-anchor="middle" fill="#24292f">OpenSSH 10.6: ML-KEM, ML-DSA</text>
+
+  <path d="M306 200V246" stroke="#57606a" stroke-width="1.5" stroke-dasharray="4 3" fill="none" marker-end="url(#a)"/>
+  <path d="M412 93H427V279H416" stroke="#57606a" stroke-width="1.5" stroke-dasharray="4 3" fill="none" marker-end="url(#a)"/>
+  <rect x="40" y="250" width="372" height="58" rx="6" fill="#ddf4ff" stroke="#0969da"/>
+  <text x="226" y="274" font-size="14" font-weight="600" text-anchor="middle" fill="#1f2328">the same logins for both</text>
+  <text x="226" y="294" font-size="12" text-anchor="middle" fill="#24292f">/etc/ssh/sshd_config · PAM · authorized_keys · host keys</text>
+
+  <!-- right: after the switch -->
+  <text x="468" y="44" font-size="16" font-weight="600" fill="#1f2328">After ssh-pq-switch on, then confirm</text>
+  <rect x="468" y="76" width="92" height="34" rx="17" fill="#ffffff" stroke="#8c959f"/>
+  <text x="514" y="98" font-size="14" text-anchor="middle" fill="#1f2328">port 22</text>
+  <line x1="562" y1="93" x2="624" y2="93" stroke="#57606a" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="628" y="66" width="212" height="54" rx="6" fill="#dafbe1" stroke="#1a7f37"/>
+  <text x="734" y="89" font-size="14" font-weight="600" text-anchor="middle" fill="#1f2328">sshd-pq</text>
+  <text x="734" y="108" font-size="12" text-anchor="middle" fill="#24292f">OpenSSH 10.6: ML-KEM, ML-DSA</text>
+
+  <rect x="628" y="146" width="212" height="54" rx="6" fill="#f6f8fa" stroke="#8c959f" stroke-dasharray="5 4"/>
+  <text x="734" y="169" font-size="14" font-weight="600" text-anchor="middle" fill="#57606a">the distribution's sshd</text>
+  <text x="734" y="188" font-size="12" text-anchor="middle" fill="#57606a">stopped, still installed</text>
+
+  <path d="M840 93H855V279H844" stroke="#57606a" stroke-width="1.5" stroke-dasharray="4 3" fill="none" marker-end="url(#a)"/>
+  <rect x="468" y="250" width="372" height="58" rx="6" fill="#ddf4ff" stroke="#0969da"/>
+  <text x="654" y="274" font-size="14" font-weight="600" text-anchor="middle" fill="#1f2328">the same logins as before</text>
+  <text x="654" y="294" font-size="12" text-anchor="middle" fill="#24292f">/etc/ssh/sshd_config · PAM · authorized_keys · host keys</text>
+
+  <text x="440" y="362" font-size="13" text-anchor="middle" fill="#1f2328">A switch that isn't confirmed goes back by itself. "ssh-pq-switch off" goes back at any time.</text>
+  <text x="440" y="382" font-size="12" text-anchor="middle" fill="#57606a">No existing file under /etc/ssh is changed in either state; the tests compare every one before and after.</text>
+</svg>
