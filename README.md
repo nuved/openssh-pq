@@ -41,8 +41,6 @@ sudo add-apt-repository ppa:novid/openssh-pq
 sudo apt install openssh-pq
 ```
 
-> Status on 4 December 2026: Launchpad's builders are hours behind. The PPA serves 10.6p2-1 for Ubuntu 22.04, 24.04 and 26.04 while 10.6p2-5 waits in its build queue, so until that is through, the script takes the release instead.
-
 Rocky Linux and AlmaLinux 9 and 10, x86_64 and aarch64, from the [COPR repository](https://copr.fedorainfracloud.org/coprs/nuved/openssh-pq/), which also brings later versions through `dnf upgrade`:
 
 ```bash
@@ -315,7 +313,7 @@ The packaging key stays on the maintainer's machine; no copy of it sits in GitHu
 
 `deploy/` holds the install in the forms people roll servers out with. All of them only install: port 22 stays with the distribution's sshd and `sshd-pq` answers on port 4422.
 
-`install.sh` runs in CI in the six Ubuntu and Debian releases and in the Rocky Linux and AlmaLinux 9 and 10 images. The Ansible and Puppet recipes install from the PPA, so they're for Ubuntu and haven't run against it yet (its first builds are still queued); so far they've passed syntax checks only. `switch.yml` below has run for real.
+`install.sh` runs in CI in the six Ubuntu and Debian releases and in the Rocky Linux and AlmaLinux 9 and 10 images. The Ansible and Puppet recipes install from the PPA, so they're for Ubuntu. Both ran on a fresh Ubuntu 24.04 VM on 4 December 2026 (Ansible core 2.16, Puppet 8.4 with puppetlabs-apt 11.5): the first run installed 10.6p2-5 and started `sshd-pq`, the second changed nothing. `switch.yml` below has run for real too.
 
 | You use | Take | How |
 |---|---|---|
