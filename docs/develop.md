@@ -34,7 +34,7 @@ tools/vm/vm.sh test trixie         # Debian 13
 tools/vm/vm.sh test rocky9         # Rocky Linux 9, SELinux enforcing (also rocky10, alma9, alma10)
 ```
 
-What has passed, each release in a fresh VM with its own sshd on port 22. A run of the tests as they are now is 90 checks on Ubuntu and Debian and 93 on Rocky Linux and AlmaLinux, where SELinux is enforcing and three more checks look at it:
+What has passed, each release in a fresh VM with its own sshd on port 22. A run of the tests as they are now is 96 checks on Ubuntu and Debian and 99 on Rocky Linux and AlmaLinux, where SELinux is enforcing and three more checks look at it:
 
 <img src="img/test-run.svg" alt="Excerpt of a test run on Ubuntu 24.04: the stock release cannot make an ML-DSA key; with openssh-pq, logins use ML-KEM, sftp and scp carry files unchanged, the switch moves port 22 and back, and /etc/ssh stays byte for byte the same; 70 checks passed" width="880">
 
@@ -53,7 +53,7 @@ The picture is drawn from the log of a real run by `tools/readme-images/test-run
 | AlmaLinux 9 | passed | not run |
 | AlmaLinux 10 | passed | not run |
 
-Every arm64 row and Rocky Linux 9 on amd64 are runs of 10.6p2-5 on 4 December 2026. The other amd64 rows are from 3 December 2026 with earlier 10.6p2 packages, before `ssh-pq-switch` learned the Red Hat family.
+Every arm64 row and Rocky Linux 9 on amd64 are runs of 10.6p2-5 on 4 December 2026; 10.6p2-6, with the certificate checks, ran that day on Ubuntu 24.04 and Rocky Linux 9, arm64. The other amd64 rows are from 3 December 2026 with earlier 10.6p2 packages, before `ssh-pq-switch` learned the Red Hat family.
 
 CI builds every release on both architectures in a container, the RPMs in the Rocky Linux and AlmaLinux images, and runs `tests/integration.sh`. A container has no systemd and no SELinux, so the switch itself is proven by the VM runs in the table.
 

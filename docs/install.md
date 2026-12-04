@@ -28,8 +28,8 @@ sudo dnf install openssh-pq
 Any Ubuntu or Debian release this package serves, from the [releases page](https://github.com/nuved/openssh-pq/releases). Launchpad builds for Ubuntu only, so this is the way for Debian 12 and 13. Take the `.deb` for your release and architecture and check it against the signed `SHA256SUMS`:
 
 ```bash
-base=https://github.com/nuved/openssh-pq/releases/download/v10.6p2-5
-deb=openssh-pq_10.6p2-5.ubuntu24.04.1_amd64.deb    # or ubuntu22.04, ubuntu26.04, ubuntu26.10, deb12, deb13; amd64 or arm64
+base=https://github.com/nuved/openssh-pq/releases/download/v10.6p2-6
+deb=openssh-pq_10.6p2-6.ubuntu24.04.1_amd64.deb    # or ubuntu22.04, ubuntu26.04, ubuntu26.10, deb12, deb13; amd64 or arm64
 curl -fLO "$base/$deb" -O "$base/SHA256SUMS" -O "$base/SHA256SUMS.asc"
 gpg --keyserver keyserver.ubuntu.com --recv-keys 0ABD115F2E14E02A3C92AC956FC392034035C167
 gpg --verify SHA256SUMS.asc SHA256SUMS && sha256sum --ignore-missing -c SHA256SUMS
@@ -41,8 +41,8 @@ sudo apt install "./$deb"
 Rocky Linux and AlmaLinux 9 and 10 (RHEL 9 and 10 take the same packages; that hasn't been tried), from the same releases page. Take the `.rpm` for your release and architecture:
 
 ```bash
-base=https://github.com/nuved/openssh-pq/releases/download/v10.6p2-5
-rpm=openssh-pq-10.6p2-5.el9.x86_64.rpm    # or el10; x86_64 or aarch64
+base=https://github.com/nuved/openssh-pq/releases/download/v10.6p2-6
+rpm=openssh-pq-10.6p2-6.el9.x86_64.rpm    # or el10; x86_64 or aarch64
 curl -fLO "$base/$rpm" -O "$base/SHA256SUMS" -O "$base/SHA256SUMS.asc"
 gpg --keyserver keyserver.ubuntu.com --recv-keys 0ABD115F2E14E02A3C92AC956FC392034035C167
 gpg --verify SHA256SUMS.asc SHA256SUMS && sha256sum --ignore-missing -c SHA256SUMS
