@@ -117,6 +117,22 @@ for f in $(curl -fsSL $ppa/ | grep -o 'openssh-pq_[^"<]*\.debian\.tar\.xz' | sor
 done
 ```
 
-Run on 4 December 2026: the two files are identical, the SHA-256 is the `muRIcgkM8vBr...OYrinVs=` of the release notes, the signature is good, and each of the seven archives then in the PPA holds no patch. The source RPM on the releases page carries the same tarball (`openssh-10.6p2.tar.gz`, the first file in it), and its spec has no `Patch` line.
+Run on 4 December 2026: the two files are identical, the SHA-256 is the `muRIcgkM8vBr...OYrinVs=` of the release notes, the signature is good, and each of the seven archives then in the PPA holds no patch.
+
+The same for the RPM, on a Rocky Linux or AlmaLinux machine that installed from the COPR repository. dnf fetches the source package the installed one was built from; it holds the tarball and the spec, which is where a patch would have to be named:
+
+```bash
+sudo dnf install dnf-plugins-core cpio
+rpm -qi openssh-pq | grep -E '^(Source RPM|Signature)'     # which source package, and COPR's signature
+dnf download --source openssh-pq
+rpm -K openssh-pq-*.src.rpm                                # digests signatures OK
+mkdir srpm && cd srpm
+rpm2cpio ../openssh-pq-*.src.rpm | cpio -id --quiet
+curl -fsSL -o upstream.tar.gz https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-10.6p2.tar.gz
+cmp openssh-10.6p2.tar.gz upstream.tar.gz && echo identical
+grep -c '^Patch' openssh-pq.spec                           # prints 0
+```
+
+Run on 4 December 2026 on a fresh Rocky Linux 9.9 VM (arm64) with 10.6p2-6 from COPR: identical, no `Patch` line, signatures OK. Checks 2 and 3 above then cover that tarball too. COPR keeps the log of each build on [its builds page](https://copr.fedorainfracloud.org/coprs/nuved/openssh-pq/builds/). The source RPM on the releases page carries the same tarball.
 
 What these checks don't prove is that the binaries are exactly what that source compiles to. For the PPA and the COPR repository you rely on Launchpad's and Fedora's builders, which take the signed source and publish their build logs. The files on the releases page are built by GitHub Actions, in the run each release's notes name. Nobody has yet rebuilt the packages independently and compared them bit for bit.
