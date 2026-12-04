@@ -10,8 +10,31 @@ permissions:
   contents: read
 
 jobs:
+  # A change to README.md or docs/ alone builds nothing: the jobs below are
+  # skipped and all-builds passes on that. Whatever this job cannot work out
+  # counts as a change to the package.
+  changes:
+    name: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.what.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Does this change touch what a package is built from?
+        id: what
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: tools/ci/what-changed.sh "$BASE" "$HEAD" | tee -a "$GITHUB_OUTPUT"
+
   package:
     name: ${{ matrix.series }}-${{ matrix.arch }}
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     strategy:
@@ -73,6 +96,8 @@ jobs:
   # here, and no SELinux either; tools/vm/vm.sh covers both.
   rpm:
     name: ${{ matrix.distro }}${{ matrix.el }}-${{ matrix.arch }}
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     strategy:
@@ -119,6 +144,8 @@ jobs:
   # writes is then rebuilt on Rocky Linux 9, as COPR's builders would.
   copr-srpm:
     name: copr-srpm
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -152,6 +179,8 @@ jobs:
   # and installs. Run once from a file and once piped, as the README shows.
   install-script:
     name: install-script-${{ matrix.arch }}
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 20
     strategy:
@@ -194,14 +223,24 @@ jobs:
   # One name for branch protection to require, whatever the matrix holds.
   all-builds:
     if: always()
-    needs: [package, rpm, copr-srpm, install-script]
+    needs: [changes, package, rpm, copr-srpm, install-script]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      - name: Every release and architecture built and passed
+      - name: Every release and architecture built and passed, or nothing to build
         env:
+          CHANGES: ${{ needs.changes.result }}
+          BUILD: ${{ needs.changes.outputs.build }}
           PACKAGE: ${{ needs.package.result }}
           RPM: ${{ needs.rpm.result }}
           SRPM: ${{ needs.copr-srpm.result }}
           INSTALL: ${{ needs.install-script.result }}
-        run: test "$PACKAGE" = success && test "$RPM" = success && test "$SRPM" = success && test "$INSTALL" = success
+        run: |
+          test "$CHANGES" = success
+          if [ "$BUILD" = false ]; then
+            echo "Only README.md or docs/ changed: no build."
+            test "$PACKAGE" = skipped && test "$RPM" = skipped && test "$SRPM" = skipped && test "$INSTALL" = skipped
+          else
+            test "$BUILD" = true
+            test "$PACKAGE" = success && test "$RPM" = success && test "$SRPM" = success && test "$INSTALL" = success
+          fi
