@@ -52,7 +52,8 @@ Usage: ssh-pq-switch <command>
   confirm              keep it: run this from a NEW login that came in through sshd-pq
   off                  back to the distribution's sshd; sshd-pq returns to port $SIDE_PORT
   strict off|kex|full  kex:  only post-quantum key exchange is accepted
-                       full: also only ML-DSA hybrid host and user keys
+                       full: also only ML-DSA hybrid host and user keys, and
+                             certificates only from an ML-DSA CA
   client on|off        ssh, scp, sftp, ssh-keygen, ssh-keyscan, ssh-add, ssh-agent in
                        $LOCAL_BIN point at the new versions (off removes them)
   reload               after you changed /etc/ssh/sshd_config or a file in its
@@ -191,6 +192,10 @@ write_strict() {
                 echo "KexAlgorithms $PQ_KEX"
                 echo "HostKeyAlgorithms $sig"
                 echo "PubkeyAcceptedAlgorithms $sig"
+                # A certificate is worth what its CA's signature is worth:
+                # an ML-DSA key vouched for by a classical CA is a
+                # classical login.
+                echo "CASignatureAlgorithms $("$PREFIX/bin/ssh" -Q sig | grep mldsa | paste -sd, -)"
             } | write_file "$GEN/20-strict.conf"
             ;;
         *)
@@ -404,6 +409,16 @@ algorithm_lines() {
             *) echo "$keyword $mldsa,$list" ;;
         esac
     done
+    # What a certificate authority may sign with: without it a certificate
+    # from an ML-DSA CA is refused, a person's by the server and a machine's
+    # by the client. This list holds signature names, not key types.
+    mldsa_sig=$("$PREFIX/bin/ssh" -Q sig | grep mldsa | paste -sd, -)
+    list=$(printf '%s\n' "$effective" |
+        awk 'tolower($1) == "casignaturealgorithms" { print $2; exit }')
+    case ",$list," in
+        ,, | *,ssh-mldsa44-ed25519,*) ;;
+        *) [ -z "$mldsa_sig" ] || echo "CASignatureAlgorithms $mldsa_sig,$list" ;;
+    esac
 }
 
 write_algorithms() {

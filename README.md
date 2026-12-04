@@ -181,7 +181,7 @@ By default `sshd-pq` prefers post-quantum key exchange and still accepts classic
 
 ```bash
 sudo ssh-pq-switch strict kex    # only mlkem768x25519-sha256 and sntrup761x25519-sha512
-sudo ssh-pq-switch strict full   # that, and only ML-DSA hybrid host and user keys
+sudo ssh-pq-switch strict full   # that, and only ML-DSA hybrid host and user keys, and certificates only from an ML-DSA CA
 sudo ssh-pq-switch strict off
 ```
 
@@ -219,7 +219,7 @@ After changing `/etc/ssh/sshd_config` or a file in `/etc/ssh/sshd_config.d`, or 
 
 - No Kerberos in the Debian and Ubuntu packages: that build has no GSSAPI, and `ssh-pq-switch on` refuses to switch a server that has `GSSAPIAuthentication yes`. The RPM is built with Kerberos, as Red Hat's sshd is, but no Kerberos login has been tested, and Red Hat's GSSAPI key exchange is a patch of theirs that upstream OpenSSH doesn't have.
 - Settings that only the distribution's own OpenSSH understands. Where the distribution's sshd accepts its settings and 10.6 stops at a keyword or at a name in an algorithm list, `sshd-pq` follows a copy of the settings without that keyword or name, and `ssh-pq-switch status` and `on` say which. On Rocky Linux that is `GSSAPIKexAlgorithms` and, on 10, the key exchange `mlkem1024nistp384-sha384`, both from the crypto policy. Leaving a name out of a list of allowed algorithms loosens nothing; leaving out a keyword can, if the keyword was a restriction, so read that line of `status` before you switch. Where the distribution's sshd can't vouch for its settings (it rejects them, or it is stopped on Debian, where `sshd -t` then fails), nothing is left out: `sshd-pq` runs with its own rules (public keys only), says so at install and in `status`, and `on` refuses until that is fixed.
-- Red Hat's crypto policy names its own algorithm lists, without ML-DSA and on release 9 without any post-quantum key exchange. `sshd-pq` and `ssh-pq` put the post-quantum ones in front of those lists and keep the rest of the policy (ciphers, MACs, the minimum RSA size). A policy that is meant to forbid them, FIPS for one, is therefore not followed to the letter; that case hasn't been tested.
+- Red Hat's crypto policy names its own algorithm lists, without ML-DSA and on release 9 without any post-quantum key exchange. `sshd-pq` and `ssh-pq` put the post-quantum ones in front of those lists (key exchange, host keys, user keys and, from 10.6p2-6, what a certificate authority may sign with) and keep the rest of the policy (ciphers, MACs, the minimum RSA size). A policy that is meant to forbid them, FIPS for one, is therefore not followed to the letter; that case hasn't been tested.
 - A file that sits under `/etc/ssh` without being named in the configuration (`sshrc`, `shosts.equiv`) is looked for under `/etc/ssh-pq` instead.
 - `ssh-pq-switch on` needs systemd. The package installs and runs without it, for example in a container.
 

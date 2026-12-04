@@ -212,6 +212,53 @@ if [ -n "$DISTRO_SSH" ]; then
     expect_login "distribution client, existing Ed25519 key" "$DISTRO_SSH" "$WORK/id_ed25519"
 fi
 
+step "Certificates from an ML-DSA hybrid CA: a person's, and the machine's own"
+# The key is in no authorized_keys file, so only the certificate gets it in.
+# Red Hat's crypto policy names the signature algorithms a CA may use, for
+# the server and for the client, in a list made for an older OpenSSH.
+ssh-keygen-pq -q -t mldsa44-ed25519 -N '' -f "$WORK/ca"
+ssh-keygen-pq -q -t mldsa44-ed25519 -N '' -f "$WORK/id_cert"
+expect_refused "a key no file and no certificate vouches for" ssh-pq "$WORK/id_cert"
+ssh-keygen-pq -q -s "$WORK/ca" -I integration-person -n "$TEST_USER" -V +1h "$WORK/id_cert.pub"
+# And an ML-DSA key a classical CA vouches for, as a site with an older CA has.
+ssh-keygen-pq -q -t ed25519 -N '' -f "$WORK/ca_classical"
+ssh-keygen-pq -q -t mldsa44-ed25519 -N '' -f "$WORK/id_cert_classical"
+ssh-keygen-pq -q -s "$WORK/ca_classical" -I integration-classical -n "$TEST_USER" -V +1h "$WORK/id_cert_classical.pub"
+cp "$HOST_KEY.pub" "$WORK/host.pub"
+ssh-keygen-pq -q -s "$WORK/ca" -h -I integration-machine -n 127.0.0.1 -V +1h "$WORK/host.pub"
+cat "$WORK/ca.pub" "$WORK/ca_classical.pub" > "$WORK/cas.pub"
+# trust_cas on|off: sshd-pq trusts both CAs and shows the machine's certificate, or neither.
+trust_cas() {
+    if [ "$1" = on ]; then
+        install -m 0644 "$WORK/cas.pub" /etc/ssh-pq/integration_ca.pub
+        install -m 0644 "$WORK/host-cert.pub" /etc/ssh-pq/integration_host-cert.pub
+        printf '%s\n' 'TrustedUserCAKeys /etc/ssh-pq/integration_ca.pub' \
+            'HostCertificate /etc/ssh-pq/integration_host-cert.pub' > /etc/ssh-pq/sshd_config.d/50-integration-ca.conf
+        /usr/sbin/sshd-pq -t -f /etc/ssh-pq/sshd_config || fail "sshd-pq does not take a CA and a host certificate"
+    else
+        rm -f /etc/ssh-pq/sshd_config.d/50-integration-ca.conf /etc/ssh-pq/integration_ca.pub \
+            /etc/ssh-pq/integration_host-cert.pub
+    fi
+    [ "$SYSTEMD" -eq 0 ] || systemctl reload sshd-pq
+    apply_config
+}
+trust_cas on
+expect_login "new client, certificate from the hybrid CA" ssh-pq "$WORK/id_cert"
+grep -q 'Server accepts key: .*-CERT' "$WORK/log" || fail "the login was not by certificate"
+expect_login "new client, ML-DSA key with a classical CA's certificate" ssh-pq "$WORK/id_cert_classical"
+# The client's side: it takes the machine's certificate on the CA's word,
+# with no host key accepted by hand.
+echo "@cert-authority [127.0.0.1]:$PORT $(cat "$WORK/ca.pub")" > "$WORK/known_hosts.ca"
+if ! ssh-pq -vv -p "$PORT" -i "$WORK/id_cert" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 \
+    -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$WORK/known_hosts.ca" -o GlobalKnownHostsFile=/dev/null \
+    "$TEST_USER@127.0.0.1" 'echo ok' > "$WORK/out" 2> "$WORK/log"; then
+    tail -n 25 "$WORK/log" >&2
+    fail "the client does not take a host certificate from the hybrid CA"
+fi
+[ "$(hostkey_of)" = ssh-mldsa44-ed25519-cert ] || fail "the machine was not proved by its certificate: $(hostkey_of)"
+printf 'ok   %-58s kex=%s hostkey=%s\n' "new client, the machine's certificate on the CA's word" "$(kex_of)" "$(hostkey_of)"
+trust_cas off
+
 step "File transfer: sftp and scp, which Ansible, rsync and backups ride on"
 # transfer <what> <sftp client> <scp client> <key>: a file goes up and comes
 # back through sshd-pq with each tool, and must come back unchanged.
@@ -264,6 +311,10 @@ apply_config
 expect_login "new client, ML-DSA key" ssh-pq "$WORK/id_mldsa"
 [ "$(hostkey_of)" = ssh-mldsa44-ed25519 ] || fail "host key algorithm is $(hostkey_of)"
 expect_refused "existing Ed25519 key" ssh-pq "$WORK/id_ed25519"
+trust_cas on
+expect_login "new client, certificate from the hybrid CA" ssh-pq "$WORK/id_cert"
+expect_refused "ML-DSA key with a classical CA's certificate" ssh-pq "$WORK/id_cert_classical"
+trust_cas off
 ssh-pq-switch strict off
 apply_config
 if SUDO_USER=root ssh-pq-switch strict full 2>/dev/null; then
