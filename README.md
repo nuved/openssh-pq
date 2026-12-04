@@ -32,15 +32,23 @@ One command, on any of the releases above, amd64 or arm64:
 curl -fsSL https://raw.githubusercontent.com/nuved/openssh-pq/main/deploy/install.sh | sudo sh
 ```
 
-It installs from the PPA where the PPA already serves your release, and otherwise downloads the package from the GitHub release and installs it only if it matches the `SHA256SUMS` signed by the packaging key. The same two ways by hand:
+On Ubuntu it installs from the PPA and on Rocky Linux, AlmaLinux and RHEL from the COPR repository, where that repository already has the current version. Otherwise it downloads the package from the GitHub release and installs it only if it matches the `SHA256SUMS` signed by the packaging key. The same ways by hand:
 
-> Status on 3 December 2026: the PPA's first builds are still in Launchpad's build queue, so for now the script and you get the package from the releases page.
-
-Ubuntu 22.04, 24.04 and 26.04, amd64 and arm64, from the PPA, which also brings later versions through `apt upgrade`:
+Ubuntu 22.04, 24.04, 26.04 and 26.10, amd64 and arm64, from the PPA, which also brings later versions through `apt upgrade`:
 
 ```bash
 sudo add-apt-repository ppa:novid/openssh-pq
 sudo apt install openssh-pq
+```
+
+> Status on 4 December 2026: Launchpad's builders are hours behind. The PPA serves 10.6p2-1 for Ubuntu 22.04, 24.04 and 26.04 while 10.6p2-5 waits in its build queue, so until that is through, the script takes the release instead.
+
+Rocky Linux and AlmaLinux 9 and 10, x86_64 and aarch64, from the [COPR repository](https://copr.fedorainfracloud.org/coprs/nuved/openssh-pq/), which also brings later versions through `dnf upgrade`:
+
+```bash
+sudo dnf install dnf-plugins-core
+sudo dnf copr enable nuved/openssh-pq
+sudo dnf install openssh-pq
 ```
 
 Any Ubuntu or Debian release above, from the [releases page](https://github.com/nuved/openssh-pq/releases). Launchpad builds for Ubuntu only, so this is the way for Debian 12 and 13. Take the `.deb` for your release and architecture and check it against the signed `SHA256SUMS`:
@@ -54,7 +62,7 @@ gpg --verify SHA256SUMS.asc SHA256SUMS && sha256sum --ignore-missing -c SHA256SU
 sudo apt install "./$deb"
 ```
 
-Rocky Linux and AlmaLinux 9 and 10 (RHEL 9 and 10 take the same package; that hasn't been tried), from the same releases page. Take the `.rpm` for your release and architecture:
+Rocky Linux and AlmaLinux 9 and 10 (RHEL 9 and 10 take the same packages; that hasn't been tried), from the same releases page. Take the `.rpm` for your release and architecture:
 
 ```bash
 base=https://github.com/nuved/openssh-pq/releases/download/v10.6p2-5
@@ -238,7 +246,7 @@ sudo dnf install ./artifacts/el*/openssh-pq-[0-9]*.$(uname -m).rpm
 
 The RPM takes `ssh-pq-switch`, its man page, `sshd_config` and the units from `debian/`, so both formats ship the same files; `rpm/` holds only what differs.
 
-`scripts/build-rpm.sh --source` writes only the source RPM, on any machine with `rpmbuild`. `.copr/Makefile` calls it, which is how a [COPR](https://copr.fedorainfracloud.org/) project builds this repository with its "make srpm" method.
+`scripts/build-rpm.sh --source` writes only the source RPM, on any machine with `rpmbuild`. `.copr/Makefile` calls it, which is how the [COPR project](https://copr.fedorainfracloud.org/coprs/nuved/openssh-pq/) builds this repository with its "make srpm" method.
 
 `scripts/fetch.sh` downloads the upstream tarball once and checks it against the SHA-256 pinned in `upstream.sha256` and the OpenSSH release-signing key. The source is built unmodified.
 
@@ -281,9 +289,10 @@ CI builds every release on both architectures in a container, the RPMs in the Ro
 | the OpenSSH tarball | the OpenSSH release key `7168 B983 815A 5EEF 59A4 ADFD 2A3F 414E 7360 60BA` | `scripts/fetch.sh` on every build, together with a pinned SHA-256; the key also travels in the source package as `debian/upstream/signing-key.asc` |
 | each source upload to the PPA | the packaging key `0ABD 115F 2E14 E02A 3C92 AC95 6FC3 9203 4035 C167` (Ed25519) | Launchpad, which refuses an upload not signed by a key of the PPA's owner |
 | the PPA's package index | the PPA's own archive key, made and held by Launchpad | apt on your machine; `add-apt-repository` installs that key for this PPA alone |
-| `SHA256SUMS` of the `.deb` and `.rpm` files on the releases page | the packaging key | you, with `gpg --verify`; the RPMs themselves carry no signature |
+| the RPMs in the COPR repository | the key COPR makes and holds for this one project | dnf on your machine; `dnf copr enable` writes the repository file that names that key, with `gpgcheck=1` |
+| `SHA256SUMS` of the `.deb` and `.rpm` files on the releases page | the packaging key | you, with `gpg --verify`; the RPMs on the releases page carry no signature of their own |
 
-Launchpad compiles the binaries on its own builders from the signed source, without network access, so nothing that reaches your machine through the PPA was built on a private computer.
+Launchpad compiles the binaries on its own builders from the signed source, without network access, so nothing that reaches your machine through the PPA was built on a private computer. COPR does the same for the RPMs in its repository: a webhook tells it of each release tag, it clones this repository at that tag, makes the source RPM with `.copr/Makefile` (which checks the OpenSSH tarball as every build here does) and compiles it on Fedora's builders without network access.
 
 ## Publishing to the PPA
 

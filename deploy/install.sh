@@ -1,9 +1,14 @@
 #!/bin/sh
-# install.sh: install openssh-pq on Ubuntu 22.04, 24.04, 26.04, 26.10, Debian 12, 13 or Rocky Linux, AlmaLinux, RHEL 9, 10 (amd64, arm64): from the PPA where it already serves this release, otherwise the signed package from the GitHub release.
+# install.sh: install openssh-pq on Ubuntu 22.04, 24.04, 26.04, 26.10, Debian 12, 13 or Rocky Linux, AlmaLinux, RHEL 9, 10 (amd64, arm64): from the PPA or the COPR repository where that already has this version, otherwise the signed package from the GitHub release.
 #
 #   curl -fsSL https://raw.githubusercontent.com/nuved/openssh-pq/main/deploy/install.sh | sudo sh
 #   sudo sh install.sh release      # insist on the GitHub release
 #   sudo sh install.sh ppa          # insist on the PPA (Ubuntu only)
+#   sudo sh install.sh copr         # insist on the COPR repository (Rocky Linux, AlmaLinux, RHEL)
+#
+# Left to itself it takes the PPA or the COPR repository, which also bring
+# later versions through apt or dnf, where that repository already has the
+# version named below, and the GitHub release otherwise.
 #
 # Port 22 stays as it is; sshd-pq answers on port 4422 with the same logins.
 # Nothing here switches the server over: that is "sudo ssh-pq-switch on",
@@ -17,6 +22,8 @@ PQ_REVISION=1
 KEY=0ABD115F2E14E02A3C92AC956FC392034035C167
 RELEASES=https://github.com/nuved/openssh-pq/releases/download
 PPA_URL=https://ppa.launchpadcontent.net/novid/openssh-pq/ubuntu
+COPR=nuved/openssh-pq
+COPR_URL=https://download.copr.fedorainfracloud.org/results/$COPR
 
 die() { echo "install.sh: $*" >&2; exit 1; }
 apt_get() { apt-get -o DPkg::Lock::Timeout=300 "$@"; }
@@ -27,6 +34,22 @@ from_ppa() {
     add-apt-repository -y ppa:novid/openssh-pq
     apt_get update -q
     apt_get install -y -q openssh-pq
+}
+
+# COPR builds the package from this repository at each release tag and
+# signs it with the key it keeps for this one project; "dnf copr enable"
+# writes the repository file that names that key.
+from_copr() {
+    [ "$format" = rpm ] || die "the COPR repository serves Rocky Linux, AlmaLinux and RHEL only; use: install.sh release"
+    dnf -y -q install dnf-plugins-core
+    dnf -y -q copr enable "$COPR"
+    dnf -y -q install openssh-pq
+}
+
+# The version a repository holds, against the one this script names.
+older_than_named() {
+    [ "$1" != "$PQ_VERSION" ] &&
+        [ "$(printf '%s\n%s\n' "$1" "$PQ_VERSION" | sort -V | head -n 1)" = "$1" ]
 }
 
 # Download $package from the GitHub release into $work, and stop unless it
@@ -54,9 +77,6 @@ fetch_verified() {
 
 from_release() {
     if [ "$format" = rpm ]; then
-        # Only what is missing: a minimal image has curl-minimal, and asking
-        # for curl beside it is a conflict.
-        command -v curl >/dev/null 2>&1 || dnf -y -q install curl
         command -v gpg >/dev/null 2>&1 || dnf -y -q install gnupg2
         package=openssh-pq-$PQ_VERSION.$target.$arch.rpm
         fetch_verified
@@ -120,6 +140,9 @@ main() {
             *) die "no package for $arch (x86_64, aarch64)" ;;
         esac
         echo "install.sh: ${PRETTY_NAME:-$ID $VERSION_ID}, $arch"
+        # Only what is missing: a minimal image has curl-minimal, and asking
+        # for curl beside it is a conflict.
+        command -v curl >/dev/null 2>&1 || dnf -y -q install curl
     else
         arch=$(dpkg --print-architecture)
         case "$arch" in
@@ -133,18 +156,41 @@ main() {
     fi
 
     source=${1:-auto}
+    auto=0
     if [ "$source" = auto ]; then
+        auto=1
         source=release
-        if [ "$ID" = ubuntu ] &&
-            curl -fsSL "$PPA_URL/dists/$VERSION_CODENAME/main/binary-$arch/Packages.gz" 2>/dev/null |
-            gzip -dc 2>/dev/null | grep -qx 'Package: openssh-pq'; then
-            source=ppa
+        if [ "$ID" = ubuntu ]; then
+            # The PPA only once it holds this version: Launchpad's builders
+            # can be hours behind a release.
+            in_ppa=$(curl -fsSL --retry 2 "$PPA_URL/dists/$VERSION_CODENAME/main/binary-$arch/Packages.gz" 2>/dev/null |
+                gzip -dc 2>/dev/null |
+                awk '/^Package: openssh-pq$/ { on = 1 } on && /^Version:/ { print $2; exit }') || in_ppa=
+            if [ -n "$in_ppa" ] && dpkg --compare-versions "$in_ppa" ge "$PQ_VERSION~"; then
+                source=ppa
+            elif [ -n "$in_ppa" ]; then
+                echo "install.sh: the PPA still has $in_ppa"
+            fi
+        elif [ "$format" = rpm ] &&
+            curl -fsSL --retry 2 -o /dev/null "$COPR_URL/epel-${target#el}-$arch/repodata/repomd.xml" 2>/dev/null; then
+            source=copr
         fi
     fi
     case "$source" in
         ppa) echo "install.sh: installing from ppa:novid/openssh-pq"; from_ppa ;;
+        copr)
+            echo "install.sh: installing from the COPR repository $COPR"
+            from_copr
+            # The repository stays enabled, so dnf brings later versions; a
+            # release COPR has not built yet comes from GitHub this once.
+            in_copr=$(rpm -q --qf '%{VERSION}-%{RELEASE}' openssh-pq)
+            if [ "$auto" -eq 1 ] && older_than_named "${in_copr%.el*}"; then
+                echo "install.sh: COPR still has ${in_copr%.el*}; taking v$PQ_VERSION from the GitHub release"
+                from_release
+            fi
+            ;;
         release) echo "install.sh: installing from the GitHub release v$PQ_VERSION"; from_release ;;
-        *) die "usage: install.sh [ppa|release]" ;;
+        *) die "usage: install.sh [ppa|copr|release]" ;;
     esac
 
     report
