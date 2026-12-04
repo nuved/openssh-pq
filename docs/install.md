@@ -84,3 +84,37 @@ On a real server, 3 December 2026: a new Hetzner Cloud machine with Ubuntu 26.04
 | `SHA256SUMS` of the `.deb` and `.rpm` files on the releases page | the packaging key | you, with `gpg --verify`; the RPMs on the releases page carry no signature of their own |
 
 Launchpad compiles the binaries on its own builders from the signed source, without network access, so nothing that reaches your machine through the PPA was built on a private computer. COPR does the same for the RPMs in its repository: a webhook tells it of each release tag, it clones this repository at that tag, makes the source RPM with `.copr/Makefile` (which checks the OpenSSH tarball as every build here does) and compiles it on Fedora's builders without network access.
+
+## Check that it is OpenSSH's own source
+
+The package is built from the tarball OpenSSH publishes, with no patch applied. Four checks anyone can run, none of which needs this repository:
+
+```bash
+ppa=https://ppa.launchpadcontent.net/novid/openssh-pq/ubuntu/pool/main/o/openssh-pq
+openssh=https://cdn.openbsd.org/pub/OpenBSD/OpenSSH
+
+# 1. The tarball Launchpad built the PPA's packages from is the file OpenSSH serves.
+curl -fsSLO $ppa/openssh-pq_10.6p2.orig.tar.gz
+curl -fsSLO $openssh/portable/openssh-10.6p2.tar.gz
+cmp openssh-pq_10.6p2.orig.tar.gz openssh-10.6p2.tar.gz && echo identical
+
+# 2. Its SHA-256 is the one in OpenSSH's release notes, which print it in base64.
+openssl dgst -sha256 -binary openssh-10.6p2.tar.gz | base64
+curl -fsSL https://www.openssh.com/txt/release-10.6p2 | grep -F 'SHA256 (openssh-10.6p2.tar.gz)'
+
+# 3. It carries a good signature from the OpenSSH release key (7168 B983 ... 7360 60BA).
+curl -fsSLO $openssh/portable/openssh-10.6p2.tar.gz.asc
+curl -fsSL $openssh/RELEASE_KEY.asc | gpg --import
+gpg --verify openssh-10.6p2.tar.gz.asc openssh-10.6p2.tar.gz
+
+# 4. Nothing patches it. A source package is that tarball plus one small archive of
+#    packaging files, and a change to OpenSSH's code would have to sit there as a patch.
+#    This counts the patches in every such archive the PPA holds: 0 for each.
+for f in $(curl -fsSL $ppa/ | grep -o 'openssh-pq_[^"<]*\.debian\.tar\.xz' | sort -u); do
+    printf '%s: ' "$f"; curl -fsSL "$ppa/$f" | tar -tJf - | grep -c patches
+done
+```
+
+Run on 4 December 2026: the two files are identical, the SHA-256 is the `muRIcgkM8vBr...OYrinVs=` of the release notes, the signature is good, and each of the seven archives then in the PPA holds no patch. The source RPM on the releases page carries the same tarball (`openssh-10.6p2.tar.gz`, the first file in it), and its spec has no `Patch` line.
+
+What these checks don't prove is that the binaries are exactly what that source compiles to. For the PPA and the COPR repository you rely on Launchpad's and Fedora's builders, which take the signed source and publish their build logs. The files on the releases page are built by GitHub Actions, in the run each release's notes name. Nobody has yet rebuilt the packages independently and compared them bit for bit.
