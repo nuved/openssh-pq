@@ -89,6 +89,8 @@ Launchpad compiles the binaries on its own builders from the signed source, with
 
 The package is built from the tarball OpenSSH publishes, with no patch applied. Four checks anyone can run, none of which needs this repository:
 
+OpenSSH comes in two editions, and the file names differ. `openssh-10.6.tar.gz`, in the top folder of [OpenSSH's download server](https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/), is the edition for OpenBSD itself. The one for Linux and macOS is the portable edition, marked with a `p`: `openssh-10.6p2.tar.gz`, in the [`portable/`](https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/) folder beside it. Ubuntu, Debian and Red Hat build the portable edition (their versions read 9.6p1, 10.0p2 and so on), and so does this package.
+
 ```bash
 ppa=https://ppa.launchpadcontent.net/novid/openssh-pq/ubuntu/pool/main/o/openssh-pq
 openssh=https://cdn.openbsd.org/pub/OpenBSD/OpenSSH
