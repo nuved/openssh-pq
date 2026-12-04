@@ -1,23 +1,44 @@
 #!/bin/sh
-# build-rpm.sh: build the RPM (source and binary) on the Red Hat family release this machine runs, Rocky Linux, AlmaLinux or RHEL 9 or 10, into artifacts/el<N>.
+# build-rpm.sh: build the RPM (source and binary) on the Red Hat family release this machine runs, Rocky Linux, AlmaLinux or RHEL 9 or 10, into artifacts/el<N>; or with --source only the source RPM, on any machine that has rpmbuild.
+#
+#   scripts/build-rpm.sh                      # artifacts/el9 or artifacts/el10
+#   scripts/build-rpm.sh --source [directory] # openssh-pq-<version>.src.rpm, into artifacts/srpm or the directory
+#
+# The source RPM is what a build service such as COPR starts from
+# (.copr/Makefile); it carries no release in its name and builds on 9 and 10.
 set -eu
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 
-for command in rpmbuild rpm tar awk; do
+SOURCE_ONLY=0
+SOURCE_OUT=
+if [ "${1:-}" = --source ]; then
+    SOURCE_ONLY=1
+    SOURCE_OUT=${2:-}
+elif [ "$#" -gt 0 ]; then
+    echo "usage: scripts/build-rpm.sh [--source [directory]]" >&2
+    exit 2
+fi
+
+for command in rpmbuild rpm awk; do
     if ! command -v "$command" >/dev/null 2>&1; then
         echo "Required command not found: $command" >&2
         exit 1
     fi
 done
-EL=$(rpm -E '%{?rhel}')
-case "$EL" in
-    9 | 10) ;;
-    *)
-        echo "This builds on Rocky Linux, AlmaLinux or RHEL 9 or 10; this machine says: ${EL:-not one of that family}" >&2
-        exit 2
-        ;;
-esac
+if [ "$SOURCE_ONLY" -eq 1 ]; then
+    TARGET=srpm
+else
+    EL=$(rpm -E '%{?rhel}')
+    case "$EL" in
+        9 | 10) ;;
+        *)
+            echo "This builds on Rocky Linux, AlmaLinux or RHEL 9 or 10; this machine says: ${EL:-not one of that family}" >&2
+            exit 2
+            ;;
+    esac
+    TARGET=el$EL
+fi
 
 VERSION=$(tr -d '[:space:]' < "$ROOT/VERSION")
 # One version for every package format: debian/changelog carries it.
@@ -32,10 +53,16 @@ UPSTREAM_DIR=${UPSTREAM_DIR:-$ROOT/upstream}
 export UPSTREAM_DIR
 "$ROOT/scripts/fetch.sh"
 
-BUILD_DIR=${BUILD_DIR:-$ROOT/build}/el$EL
-ARTIFACT_DIR=${ARTIFACT_DIR:-$ROOT/artifacts}/el$EL
-# Both end in /el<N>, checked above.
-rm -rf "$BUILD_DIR" "$ARTIFACT_DIR"
+BUILD_DIR=${BUILD_DIR:-$ROOT/build}/$TARGET
+ARTIFACT_DIR=${ARTIFACT_DIR:-$ROOT/artifacts}/$TARGET
+# Both end in /el<N> or /srpm, set above. A directory named after --source
+# is somebody else's: the source RPM is added to it and nothing is removed.
+rm -rf "$BUILD_DIR"
+if [ -n "$SOURCE_OUT" ]; then
+    ARTIFACT_DIR=$SOURCE_OUT
+else
+    rm -rf "$ARTIFACT_DIR"
+fi
 mkdir -p "$BUILD_DIR/SOURCES" "$BUILD_DIR/SPECS" "$ARTIFACT_DIR"
 BUILD_DIR=$(CDPATH='' cd -- "$BUILD_DIR" && pwd)
 ARTIFACT_DIR=$(CDPATH='' cd -- "$ARTIFACT_DIR" && pwd)
@@ -85,6 +112,19 @@ cp "$ROOT/debian/openssh-pq.ssh-pq-switch-fallback.service" \
 
 export LC_ALL=C
 export TZ=UTC
+if [ "$SOURCE_ONLY" -eq 1 ]; then
+    # No release tag in the name: the service that builds it adds its own.
+    rpmbuild -bs \
+        --define "_topdir $BUILD_DIR" \
+        --define "dist %{nil}" \
+        --define "source_date_epoch_from_changelog 1" \
+        --define "clamp_mtime_to_source_date_epoch 1" \
+        "$BUILD_DIR/SPECS/openssh-pq.spec"
+    cp "$BUILD_DIR/SRPMS/openssh-pq-$VERSION-$RELEASE.src.rpm" "$ARTIFACT_DIR/"
+    printf 'Written: %s\n' "$ARTIFACT_DIR/openssh-pq-$VERSION-$RELEASE.src.rpm"
+    exit 0
+fi
+
 rpmbuild -ba \
     --define "_topdir $BUILD_DIR" \
     --define "source_date_epoch_from_changelog 1" \

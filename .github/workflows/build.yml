@@ -114,6 +114,39 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # What COPR does with this repository, in the image COPR does it in: a
+  # Fedora chroot, as root, "make -f .copr/Makefile srpm". The source RPM it
+  # writes is then rebuilt on Rocky Linux 9, as COPR's builders would.
+  copr-srpm:
+    name: copr-srpm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: make srpm in Fedora
+        run: |
+          mkdir -p "$RUNNER_TEMP/srpm"
+          docker run --rm \
+            --volume "$GITHUB_WORKSPACE:/src" --volume "$RUNNER_TEMP/srpm:/out" \
+            --workdir /src fedora:latest sh -ec '
+              dnf -y -q install make
+              make -f .copr/Makefile srpm outdir=/out spec=rpm/openssh-pq.spec
+              ls -l /out
+              test "$(ls /out | wc -l)" -eq 1
+              ls /out/openssh-pq-10.*.src.rpm'
+
+      - name: Rebuild that source RPM on Rocky Linux 9
+        run: |
+          docker run --rm --volume "$RUNNER_TEMP/srpm:/out:ro" rockylinux:9 bash -euo pipefail -c '
+            dnf -y -q install dnf-plugins-core rpm-build
+            dnf config-manager --set-enabled crb
+            dnf -y -q builddep /out/openssh-pq-10.*.src.rpm
+            rpmbuild --rebuild /out/openssh-pq-10.*.src.rpm > /tmp/rebuild.log 2>&1 || { tail -n 60 /tmp/rebuild.log; exit 1; }
+            ls ~/rpmbuild/RPMS/*/openssh-pq-10.*.el9.*.rpm'
+
   # deploy/install.sh, as a user runs it, in every release: it downloads the
   # package from the published GitHub release, checks the signed SHA256SUMS
   # and installs. Run once from a file and once piped, as the README shows.
@@ -161,7 +194,7 @@ jobs:
   # One name for branch protection to require, whatever the matrix holds.
   all-builds:
     if: always()
-    needs: [package, rpm, install-script]
+    needs: [package, rpm, copr-srpm, install-script]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -169,5 +202,6 @@ jobs:
         env:
           PACKAGE: ${{ needs.package.result }}
           RPM: ${{ needs.rpm.result }}
+          SRPM: ${{ needs.copr-srpm.result }}
           INSTALL: ${{ needs.install-script.result }}
-        run: test "$PACKAGE" = success && test "$RPM" = success && test "$INSTALL" = success
+        run: test "$PACKAGE" = success && test "$RPM" = success && test "$SRPM" = success && test "$INSTALL" = success

@@ -238,6 +238,8 @@ sudo dnf install ./artifacts/el*/openssh-pq-[0-9]*.$(uname -m).rpm
 
 The RPM takes `ssh-pq-switch`, its man page, `sshd_config` and the units from `debian/`, so both formats ship the same files; `rpm/` holds only what differs.
 
+`scripts/build-rpm.sh --source` writes only the source RPM, on any machine with `rpmbuild`. `.copr/Makefile` calls it, which is how a [COPR](https://copr.fedorainfracloud.org/) project builds this repository with its "make srpm" method.
+
 `scripts/fetch.sh` downloads the upstream tarball once and checks it against the SHA-256 pinned in `upstream.sha256` and the OpenSSH release-signing key. The source is built unmodified.
 
 `tests/integration.sh` installs a built package and checks the algorithms, logins with old and new keys and clients, both strict modes and the client switch. `tests/switch.sh` runs the switch against the release's real sshd: the timed rollback, the rollback by reboot, `confirm`, an upgrade of `openssh-server` while switched, `off`, and removal of the package while switched. Both change the machine they run on, so `tools/vm/vm.sh` boots a throwaway Ubuntu, Debian, Rocky Linux or AlmaLinux cloud image under QEMU for them:
@@ -263,12 +265,12 @@ The picture is drawn from the log of a real run by `tools/readme-images/test-run
 | Ubuntu 26.10 | passed | not run |
 | Debian 12 | passed | passed |
 | Debian 13 | passed | passed |
-| Rocky Linux 9 | passed | not run |
+| Rocky Linux 9 | passed | passed |
 | Rocky Linux 10 | passed | not run |
 | AlmaLinux 9 | passed | not run |
 | AlmaLinux 10 | passed | not run |
 
-The Rocky Linux and AlmaLinux rows, Ubuntu 24.04 and Debian 12 on arm64 are runs of 10.6p2-5 on 4 December 2026. The other rows are from 3 December 2026 with earlier 10.6p2 packages, before `ssh-pq-switch` learned the Red Hat family.
+Every arm64 row and Rocky Linux 9 on amd64 are runs of 10.6p2-5 on 4 December 2026. The other amd64 rows are from 3 December 2026 with earlier 10.6p2 packages, before `ssh-pq-switch` learned the Red Hat family.
 
 CI builds every release on both architectures in a container, the RPMs in the Rocky Linux and AlmaLinux images, and runs `tests/integration.sh`. A container has no systemd and no SELinux, so the switch itself is proven by the VM runs in the table.
 
