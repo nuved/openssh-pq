@@ -55,7 +55,8 @@ fails to start five times in two minutes.
 makes sshd-pq refuse every key exchange that is not post-quantum
 (mlkem768x25519-sha256, sntrup761x25519-sha512).
 .B full
-also restricts host and user keys to ssh-mldsa44-ed25519, and is refused
+also restricts host and user keys to ssh-mldsa44-ed25519 and the signature
+on a certificate to that of an ML-DSA certificate authority, and is refused
 while the calling user has no such key in authorized_keys.
 .B off
 is the default: post-quantum key exchange is preferred, older clients still
@@ -104,7 +105,8 @@ own sshd knows and OpenSSH 10.6 does not (Red Hat's GSSAPIKexAlgorithms);
 names them.
 .I 30-algorithms.conf
 puts the post-quantum algorithms in front of algorithm lists that the
-settings name without them, as Red Hat's crypto policy does.
+settings name without them, as Red Hat's crypto policy does: key exchange,
+host keys, user keys and what a certificate authority may sign with.
 .TP
 .I /etc/ssh-pq/switch.conf
 Optional shell assignments: SIDE_PORT (4422) and TRIAL_SECONDS (300).

@@ -1,3 +1,16 @@
+openssh-pq (10.6p2-6) unstable; urgency=medium
+
+  * ssh-pq-switch: where the settings name the algorithms a certificate
+    authority may sign with (Red Hat's crypto policy does) without ML-DSA,
+    that list gets the hybrid one in front too. Before, on Rocky Linux and
+    AlmaLinux, sshd-pq refused every certificate signed by an ML-DSA CA and
+    ssh-pq refused such a host certificate.
+  * ssh-pq-switch strict full: only an ML-DSA CA's signature counts on a
+    certificate. Before, an ML-DSA key with a certificate from a classical
+    CA still got in.
+
+ -- Novid <support@nimanou.com>  Fri, 04 Dec 2026 12:23:09 +0100
+
 openssh-pq (10.6p2-5) unstable; urgency=medium
 
   * An RPM for Rocky Linux and AlmaLinux 9 and 10, with the SELinux rules
