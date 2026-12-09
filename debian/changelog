@@ -1,3 +1,12 @@
+openssh-pq (10.6p2-7) unstable; urgency=medium
+
+  * ssh-pq-switch: a package built from OpenSSH's development tree (a
+    snapshot, which has /opt/openssh-pq/SNAPSHOT) is never moved onto the
+    distribution's ports, and status names the commit it was built from.
+    Nothing changes for a package built from a release.
+
+ -- Novid <support@nimanou.com>  Wed, 09 Dec 2026 23:46:26 +0100
+
 openssh-pq (10.6p2-6) unstable; urgency=medium
 
   * ssh-pq-switch: where the settings name the algorithms a certificate

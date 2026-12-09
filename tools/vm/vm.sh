@@ -10,6 +10,7 @@
 #   tools/vm/vm.sh test trixie           # Debian 13 (also: bookworm)
 #   tools/vm/vm.sh test stonking         # Ubuntu 26.10, the interim release
 #   tools/vm/vm.sh test rocky9           # Rocky Linux 9, an RPM (also: rocky10, alma9, alma10)
+#   SNAPSHOT=master tools/vm/vm.sh test resolute   # OpenSSH's development tree (Ubuntu and Debian)
 #   tools/vm/vm.sh up resolute           # just boot it
 #   tools/vm/vm.sh retest                # tests again in the VM a failed run left up
 #   tools/vm/vm.sh ssh [command...]      # into the VM that is up
@@ -214,7 +215,10 @@ cmd_test() {
 
     say "Build in the VM"
     push_source
+    snapshot=${SNAPSHOT:-}
+    case "$snapshot" in *[!0-9A-Za-z._-]*) die "SNAPSHOT: a branch name or a commit" ;; esac
     if [ "$(package_format "$series")" = rpm ]; then
+        [ -z "$snapshot" ] || die "a snapshot is built as a .deb only"
         # crb: libedit-devel and libfido2-devel live there.
         vssh 'set -e
             sudo dnf -y -q install dnf-plugins-core >/dev/null
@@ -236,9 +240,9 @@ cmd_test() {
         sudo -E apt-get -o DPkg::Lock::Timeout=900 install -y -q --no-install-recommends \
             build-essential debhelper devscripts fakeroot pkg-config libssl-dev libpam0g-dev \
             zlib1g-dev libfido2-dev libcbor-dev libcrypt-dev libedit-dev curl ca-certificates \
-            gnupg gpgv lintian sshpass >/dev/null
+            gnupg gpgv lintian sshpass git >/dev/null
         cd src
-        scripts/build.sh > build.log 2>&1 || { tail -n 60 build.log; exit 1; }
+        SNAPSHOT='"$snapshot"' scripts/build.sh > build.log 2>&1 || { tail -n 60 build.log; exit 1; }
         tail -n 12 build.log'
     vssh 'tar -C src/artifacts -cf - .' | tar -xf - -C "$out"
     vssh 'cd src && lintian --fail-on error artifacts/*/*.changes && echo "lintian: no errors"'
@@ -265,6 +269,12 @@ run_tests() {
     fi
     say "tests/integration.sh"
     vssh "cd src && sudo tests/integration.sh $package"
+    if vssh 'test -f /opt/openssh-pq/SNAPSHOT'; then
+        # A snapshot refuses "on", which integration.sh has just checked, so
+        # there is no switch to test.
+        say "A snapshot: tests/switch.sh does not apply"
+        return 0
+    fi
 
     say "tests/switch.sh phase1"
     vssh "cd src && sudo PQ_TEST_TRIAL=$trial tests/switch.sh phase1"

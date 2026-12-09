@@ -22,6 +22,9 @@ RUN_DIR=/run/sshd-pq
 TRIAL_ENV=$RUN_DIR/trial.env
 PORT_ENV=$ETC/sshd-pq.env
 SSHD=$PREFIX/sbin/sshd
+# Present only in a package built from OpenSSH's development tree; holds the
+# commit. Such a build stays on the side port.
+SNAPSHOT_FILE=$PREFIX/SNAPSHOT
 CONFIG=$ETC/sshd_config
 NATIVE_SSHD=/usr/sbin/sshd
 NATIVE_CONFIG=/etc/ssh/sshd_config
@@ -651,6 +654,8 @@ do_off() {
 
 cmd_on() {
     need_root on
+    [ ! -f "$SNAPSHOT_FILE" ] ||
+        die "this is a snapshot of OpenSSH's development tree (commit $(head -n 1 "$SNAPSHOT_FILE")), not a release; it stays on port $SIDE_PORT. Install the released openssh-pq to switch the server over."
     have_systemd || die "this needs systemd"
     seconds=$TRIAL_SECONDS
     force=0
@@ -860,6 +865,8 @@ cmd_client() {
 cmd_status() {
     version=$("$SSHD" -V 2>&1 | head -n 1)
     say "openssh-pq:  $version"
+    [ ! -f "$SNAPSHOT_FILE" ] ||
+        say "             a snapshot of OpenSSH's development tree, not a release: commit $(head -n 1 "$SNAPSHOT_FILE")"
     native=
     if command -v dpkg-query >/dev/null 2>&1; then
         native=$(dpkg-query -W -f='${Version}' openssh-server 2>/dev/null)

@@ -348,4 +348,17 @@ if [ -n "$DISTRO_SSH" ]; then
 fi
 echo "ok   client on and off"
 
+if [ -f /opt/openssh-pq/SNAPSHOT ]; then
+    step "a snapshot of the development tree stays on the side port"
+    commit=$(head -n 1 /opt/openssh-pq/SNAPSHOT)
+    [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || fail "/opt/openssh-pq/SNAPSHOT does not hold a commit: $commit"
+    ssh-pq-switch status | grep -F "not a release: commit $commit" || fail "status does not name the snapshot"
+    if refusal=$(ssh-pq-switch on 2>&1); then
+        fail "ssh-pq-switch on went ahead with a snapshot"
+    fi
+    [[ "$refusal" == *"not a release"* ]] || fail "ssh-pq-switch on failed for another reason: $refusal"
+    echo "ok   status names commit $commit and \"on\" is refused"
+    echo "key types this snapshot knows: $(ssh-pq -Q key | paste -sd' ' -)"
+fi
+
 printf '\nIntegration test passed.\n'

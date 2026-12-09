@@ -35,7 +35,10 @@ follow
 or when Kerberos logins are enabled there and this build has no Kerberos
 (the Debian and Ubuntu packages have none);
 .B \-\-force
-overrides both.
+overrides both. A package built from OpenSSH's development tree instead of a
+release (it has the file
+.IR /opt/openssh-pq/SNAPSHOT )
+is always refused: it stays on the side port.
 .TP
 .BR confirm " [" \-\-force ]
 Keep the switch: the distribution's sshd is disabled, the marker
@@ -113,6 +116,10 @@ Optional shell assignments: SIDE_PORT (4422) and TRIAL_SECONDS (300).
 .TP
 .I /var/lib/openssh-pq/state
 What the switch did, so that it can be undone.
+.TP
+.I /opt/openssh-pq/SNAPSHOT
+Only in a snapshot package: the commit of OpenSSH's development tree it was
+built from.
 .SH SELINUX AND FIREWALLS
 On the Red Hat family the package gives
 .I /opt/openssh-pq/sbin/sshd

@@ -5,6 +5,7 @@
 #   sudo sh install.sh release      # insist on the GitHub release
 #   sudo sh install.sh ppa          # insist on the PPA (Ubuntu only)
 #   sudo sh install.sh copr         # insist on the COPR repository (Rocky Linux, AlmaLinux, RHEL)
+#   sudo sh install.sh snapshot     # OpenSSH's development tree, not a release (docs/snapshot.md)
 #
 # Left to itself it takes the PPA or the COPR repository, which also bring
 # later versions through apt or dnf, where that repository already has the
@@ -89,6 +90,28 @@ from_release() {
     fi
 }
 
+# The newest build of OpenSSH's development tree, from the "snapshot"
+# pre-release that CI replaces each week. Its SHA256SUMS names the files; no
+# key of ours signs it, GitHub attests the build (docs/snapshot.md).
+from_snapshot() {
+    [ "$format" = deb ] || die "the snapshot is built as a .deb only (Ubuntu, Debian)"
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    curl -fsSL -o "$work/SHA256SUMS" "$RELEASES/snapshot/SHA256SUMS" ||
+        die "could not download the snapshot's SHA256SUMS"
+    package=$(awk -v target=".$target." -v arch="_$arch.deb" \
+        'index($2, "openssh-pq_") == 1 && index($2, target) && index($2, arch) { print $2; exit }' \
+        "$work/SHA256SUMS")
+    [ -n "$package" ] || die "the snapshot has no package for $target on $arch yet"
+    case "$package" in *[!A-Za-z0-9._-]*) die "unexpected file name in the snapshot's SHA256SUMS" ;; esac
+    curl -fsSL -o "$work/$package" "$RELEASES/snapshot/$package" ||
+        die "could not download $package"
+    (cd "$work" && grep " $package\$" SHA256SUMS | sha256sum -c - >/dev/null) ||
+        die "$package does not match the snapshot's SHA256SUMS; nothing was installed"
+    echo "install.sh: $package matches the snapshot's SHA256SUMS"
+    apt_get install -y -q "$work/$package"
+}
+
 # Says plainly whether it worked, and fails when it did not.
 report() {
     if [ "$format" = rpm ]; then
@@ -115,8 +138,13 @@ report() {
     echo
     echo "Port 22 is as it was. To try the new server, from your own machine:"
     echo "    ssh -p 4422 <user>@<this server>"
-    echo "To move port 22 over to it (it goes back by itself unless you confirm):"
-    echo "    sudo ssh-pq-switch on"
+    if [ -f /opt/openssh-pq/SNAPSHOT ]; then
+        echo "This is a snapshot of OpenSSH's development tree: it stays on port 4422."
+        echo "To go back to the release, run this script again without \"snapshot\"."
+    else
+        echo "To move port 22 over to it (it goes back by itself unless you confirm):"
+        echo "    sudo ssh-pq-switch on"
+    fi
 }
 
 # Everything runs from here, so a download cut short runs nothing.
@@ -176,6 +204,12 @@ main() {
             source=copr
         fi
     fi
+    # A snapshot carries a higher version than the release it grew from, and
+    # apt does not go down by itself.
+    if [ "$source" != snapshot ] && [ -f /opt/openssh-pq/SNAPSHOT ]; then
+        echo "install.sh: removing the snapshot first; its settings and host keys stay"
+        apt_get remove -y -q openssh-pq
+    fi
     case "$source" in
         ppa) echo "install.sh: installing from ppa:novid/openssh-pq"; from_ppa ;;
         copr)
@@ -190,7 +224,8 @@ main() {
             fi
             ;;
         release) echo "install.sh: installing from the GitHub release v$PQ_VERSION"; from_release ;;
-        *) die "usage: install.sh [ppa|copr|release]" ;;
+        snapshot) echo "install.sh: installing the snapshot of OpenSSH's development tree"; from_snapshot ;;
+        *) die "usage: install.sh [ppa|copr|release|snapshot]" ;;
     esac
 
     report

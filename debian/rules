@@ -76,6 +76,11 @@ override_dh_auto_install:
 		$(PACKAGE_ROOT)/usr/share/man/man8/sshd-pq.8
 	install -m 644 debian/ssh-pq-switch.8 \
 		$(PACKAGE_ROOT)/usr/share/man/man8/ssh-pq-switch.8
+	# Only in a build of OpenSSH's development tree (scripts/build.sh with
+	# SNAPSHOT): the commit it was built from.
+	if [ -f debian/snapshot ]; then \
+		install -m 644 debian/snapshot $(PACKAGE_ROOT)$(PREFIX)/SNAPSHOT; \
+	fi
 
 override_dh_installsystemd:
 	dh_installsystemd --name=sshd-pq

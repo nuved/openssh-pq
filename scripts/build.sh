@@ -1,5 +1,5 @@
 #!/bin/sh
-# build.sh: assemble the Debian source tree for one Ubuntu or Debian release and build it: source and binary packages, or with --source the signed source package a PPA takes.
+# build.sh: assemble the Debian source tree for one Ubuntu or Debian release and build it: source and binary packages, or with --source the signed source package a PPA takes; with SNAPSHOT set, from a commit of OpenSSH's development tree instead of the release.
 set -eu
 
 usage() {
@@ -17,6 +17,10 @@ Usage: scripts/build.sh [--source] [series]
 
 PPA_REV (default 1) is the upload counter at the end of the version:
 10.6p2-1~ubuntu24.04.<PPA_REV>, 10.6p2-1~deb13.<PPA_REV>
+
+SNAPSHOT=master (or a 40-character commit) builds that commit of OpenSSH's
+development tree, not the release: scripts/fetch-snapshot.sh. The package
+says so, and its ssh-pq-switch keeps it off the distribution's ports.
 USAGE
     exit 2
 }
@@ -51,6 +55,8 @@ esac
 PPA_REV=${PPA_REV:-1}
 case "$PPA_REV" in '' | *[!0-9]*) echo "PPA_REV must be a number" >&2; exit 2 ;; esac
 
+SNAPSHOT=${SNAPSHOT:-}
+
 for command in dpkg-buildpackage dpkg-parsechangelog tar; do
     if ! command -v "$command" >/dev/null 2>&1; then
         echo "Required command not found: $command" >&2
@@ -71,7 +77,20 @@ DEB_VERSION=${BASE_DEB_VERSION}~${TARGET}.${PPA_REV}
 
 UPSTREAM_DIR=${UPSTREAM_DIR:-$ROOT/upstream}
 export UPSTREAM_DIR
-"$ROOT/scripts/fetch.sh"
+if [ -n "$SNAPSHOT" ]; then
+    # Three words: the version, the commit and the commit's time.
+    # shellcheck disable=SC2046
+    set -- $("$ROOT/scripts/fetch-snapshot.sh" "$SNAPSHOT")
+    [ "$#" -eq 3 ] || { echo "scripts/fetch-snapshot.sh gave no snapshot." >&2; exit 1; }
+    SOURCE_VERSION=$1
+    SNAPSHOT_COMMIT=$2
+    # The commit's time, so the same commit builds the same package.
+    SOURCE_DATE_EPOCH=$3
+    DEB_VERSION=$SOURCE_VERSION-1~$TARGET.$PPA_REV
+else
+    "$ROOT/scripts/fetch.sh"
+    SOURCE_VERSION=$VERSION
+fi
 
 BUILD_DIR=${BUILD_DIR:-$ROOT/build}/$SERIES
 ARTIFACT_DIR=${ARTIFACT_DIR:-$ROOT/artifacts}/$SERIES
@@ -80,20 +99,39 @@ rm -rf "$BUILD_DIR" "$ARTIFACT_DIR"
 mkdir -p "$BUILD_DIR" "$ARTIFACT_DIR"
 BUILD_DIR=$(CDPATH='' cd -- "$BUILD_DIR" && pwd)
 ARTIFACT_DIR=$(CDPATH='' cd -- "$ARTIFACT_DIR" && pwd)
-SOURCE_DIR=$BUILD_DIR/openssh-pq-$VERSION
+SOURCE_DIR=$BUILD_DIR/openssh-pq-$SOURCE_VERSION
 
 # The upstream tarball, untouched, is the .orig of the source package; a
 # Launchpad builder has no network and builds from exactly these files.
-cp "$UPSTREAM_DIR/openssh-$VERSION.tar.gz" \
-    "$BUILD_DIR/openssh-pq_$VERSION.orig.tar.gz"
-cp "$UPSTREAM_DIR/openssh-$VERSION.tar.gz.asc" \
+cp "$UPSTREAM_DIR/openssh-$SOURCE_VERSION.tar.gz" \
+    "$BUILD_DIR/openssh-pq_$SOURCE_VERSION.orig.tar.gz"
+[ -n "$SNAPSHOT" ] || cp "$UPSTREAM_DIR/openssh-$VERSION.tar.gz.asc" \
     "$BUILD_DIR/openssh-pq_$VERSION.orig.tar.gz.asc"
-tar -xzf "$UPSTREAM_DIR/openssh-$VERSION.tar.gz" -C "$BUILD_DIR"
-mv "$BUILD_DIR/openssh-$VERSION" "$SOURCE_DIR"
+tar -xzf "$UPSTREAM_DIR/openssh-$SOURCE_VERSION.tar.gz" -C "$BUILD_DIR"
+mv "$BUILD_DIR/openssh-$SOURCE_VERSION" "$SOURCE_DIR"
 cp -R "$ROOT/debian" "$SOURCE_DIR/"
 find "$SOURCE_DIR/debian" -name .DS_Store -exec rm -f {} +
-sed "1s|^openssh-pq ([^)]*) [^;]*;|openssh-pq ($DEB_VERSION) $SERIES;|" \
-    "$ROOT/debian/changelog" > "$SOURCE_DIR/debian/changelog"
+if [ -n "$SNAPSHOT" ]; then
+    # debian/rules installs this file as /opt/openssh-pq/SNAPSHOT, which is
+    # how ssh-pq-switch and a person tell a snapshot from a release.
+    printf '%s\n' "$SNAPSHOT_COMMIT" > "$SOURCE_DIR/debian/snapshot"
+    sed 's/^Description: .*/Description: development snapshot of OpenSSH, beside the system one/' \
+        "$ROOT/debian/control" > "$SOURCE_DIR/debian/control"
+    {
+        printf 'openssh-pq (%s) %s; urgency=medium\n\n' "$DEB_VERSION" "$SERIES"
+        printf '  * A snapshot of the development tree of OpenSSH, not a release: commit\n'
+        printf '    %s\n' "$SNAPSHOT_COMMIT"
+        printf '    of github.com/openssh/openssh-portable, in the packaging of %s.\n\n' "$BASE_DEB_VERSION"
+        printf ' -- %s  %s\n\n' \
+            "$(dpkg-parsechangelog -l "$ROOT/debian/changelog" -S Maintainer)" \
+            "$(date -u -d "@$SOURCE_DATE_EPOCH" '+%a, %d %b %Y %H:%M:%S +0000' 2>/dev/null ||
+                date -u -r "$SOURCE_DATE_EPOCH" '+%a, %d %b %Y %H:%M:%S +0000')"
+        cat "$ROOT/debian/changelog"
+    } > "$SOURCE_DIR/debian/changelog"
+else
+    sed "1s|^openssh-pq ([^)]*) [^;]*;|openssh-pq ($DEB_VERSION) $SERIES;|" \
+        "$ROOT/debian/changelog" > "$SOURCE_DIR/debian/changelog"
+fi
 
 export SOURCE_DATE_EPOCH
 export LC_ALL=C

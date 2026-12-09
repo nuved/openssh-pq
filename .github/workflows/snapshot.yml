@@ -1,0 +1,262 @@
+name: snapshot
+
+# Every Monday: build the newest commit of OpenSSH's development tree as a
+# package, test it, and put it up as the "snapshot" pre-release. No release
+# of OpenSSH, no key of ours: scripts/fetch-snapshot.sh checks the commit's
+# signature back to the OpenSSH release key, and GitHub attests that this
+# workflow built the files. A week whose commit does not build or pass the
+# tests publishes nothing, and the snapshot before it stays.
+#
+# A pull request that touches what a snapshot is built from builds and tests
+# one as well, and publishes nothing.
+
+on:
+  schedule:
+    - cron: '41 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Branch or 40-character commit of openssh/openssh-portable
+        default: master
+      series:
+        description: Releases to build for (jammy noble resolute stonking bookworm trixie)
+        default: resolute
+  pull_request:
+    paths:
+      - .github/workflows/snapshot.yml
+      - scripts/build.sh
+      - scripts/fetch-snapshot.sh
+      - debian/**
+      - tests/integration.sh
+      - VERSION
+
+permissions:
+  contents: read
+
+concurrency:
+  group: snapshot-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # One commit for every build of this run, and nothing to do when the
+  # published snapshot is already that commit.
+  pick:
+    name: pick
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.pick.outputs.commit }}
+      series: ${{ steps.pick.outputs.series }}
+      build: ${{ steps.pick.outputs.build }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WANT: ${{ inputs.commit || 'master' }}
+      SERIES: ${{ inputs.series || 'resolute' }}
+    steps:
+      - name: Which commit, for which releases
+        id: pick
+        run: |
+          case "$WANT" in
+            *[!0-9A-Za-z._-]*) echo "Not a branch or a commit: $WANT"; exit 1 ;;
+          esac
+          if [[ "$WANT" =~ ^[0-9a-f]{40}$ ]]; then
+            commit=$WANT
+          else
+            commit=$(git ls-remote https://github.com/openssh/openssh-portable.git "refs/heads/$WANT" | cut -f1)
+          fi
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "No commit for $WANT"; exit 1; }
+          series='['
+          for one in $SERIES; do
+            case "$one" in
+              jammy | noble | resolute | stonking | bookworm | trixie) series="$series\"$one\"," ;;
+              *) echo "Not a release this builds for: $one"; exit 1 ;;
+            esac
+          done
+          [ "$series" != '[' ] || { echo "No release named"; exit 1; }
+          series="${series%,}]"
+          build=true
+          if [ "$GITHUB_EVENT_NAME" = schedule ] &&
+            gh release view snapshot --repo "$GITHUB_REPOSITORY" --json body --jq .body 2>/dev/null | grep -qF "$commit"; then
+            build=false
+            echo "The published snapshot is already commit $commit." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          {
+            echo "commit=$commit"
+            echo "series=$series"
+            echo "build=$build"
+          } >> "$GITHUB_OUTPUT"
+          echo "OpenSSH commit $commit for $SERIES" >> "$GITHUB_STEP_SUMMARY"
+
+  package:
+    name: ${{ matrix.series }}-${{ matrix.arch }}
+    needs: pick
+    if: needs.pick.outputs.build == 'true'
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        series: ${{ fromJSON(needs.pick.outputs.series) }}
+        arch: [amd64, arm64]
+    env:
+      SERIES: ${{ matrix.series }}
+      ARCH: ${{ matrix.arch }}
+      COMMIT: ${{ needs.pick.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # As the build workflow does for a release: build, lintian and
+      # tests/integration.sh in a container of the target release.
+      - name: Build and test in the target release
+        run: |
+          case "$SERIES" in
+            jammy) image=ubuntu:22.04 ;;
+            noble) image=ubuntu:24.04 ;;
+            resolute) image=ubuntu:26.04 ;;
+            stonking) image=ubuntu:26.10 ;;
+            bookworm) image=debian:12 ;;
+            trixie) image=debian:13 ;;
+          esac
+          docker run --rm \
+            --cap-add AUDIT_CONTROL \
+            --volume "$GITHUB_WORKSPACE:/src" \
+            --workdir /src \
+            --env DEBIAN_FRONTEND=noninteractive \
+            --env SERIES --env ARCH --env SNAPSHOT="$COMMIT" \
+            "$image" \
+            bash -euo pipefail -c '
+              apt-get update -q
+              apt-get install -y -q --no-install-recommends \
+                build-essential debhelper devscripts fakeroot pkg-config \
+                libssl-dev libpam0g-dev zlib1g-dev libfido2-dev libcbor-dev \
+                libcrypt-dev libedit-dev curl ca-certificates gnupg gpgv lintian \
+                openssh-server openssh-client git
+              scripts/build.sh "$SERIES"
+              lintian --fail-on error artifacts/"$SERIES"/*.changes
+              tests/integration.sh artifacts/"$SERIES"/openssh-pq_*_"$ARCH".deb
+            '
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snapshot-${{ matrix.series }}-${{ matrix.arch }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14
+
+  # Only from main, and only when every build above passed.
+  publish:
+    name: publish
+    needs: [pick, package]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write        # the pre-release and its tag
+      id-token: write        # the attestation is signed as this workflow
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      COMMIT: ${{ needs.pick.outputs.commit }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: snapshot-*
+          path: ci
+
+      - name: Collect the packages
+        id: collect
+        run: |
+          mkdir out
+          # GitHub rewrites "~" in the name of a release file, and "+" is no
+          # better in a URL: both become "." and SHA256SUMS lists what a
+          # download is really called.
+          find ci -name 'openssh-pq_*.deb' | while read -r deb; do
+            cp "$deb" "out/$(basename "$deb" | tr '~+' '..')"
+          done
+          cd out
+          ls -l
+          set -- openssh-pq_*.deb
+          version=$(dpkg-deb -f "$1" Version)
+          sha256sum openssh-pq_*.deb > SHA256SUMS
+          cat SHA256SUMS
+          echo "version=${version%%-1~*}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/openssh-pq_*.deb
+
+      - name: Put them up as the snapshot pre-release
+        env:
+          VERSION: ${{ steps.collect.outputs.version }}
+        run: |
+          repo=$GITHUB_REPOSITORY
+          title="openssh-pq snapshot $VERSION"
+          cat > notes.md <<EOF
+          OpenSSH's development tree, not a release: commit [\`$COMMIT\`](https://github.com/openssh/openssh-portable/commit/$COMMIT) of openssh/openssh-portable, built and tested by [this run]($GITHUB_SERVER_URL/$repo/actions/runs/$GITHUB_RUN_ID) from $GITHUB_SHA of this repository.
+
+          It can change or break from one week to the next, and a key it makes today may be refused by the next release. It stays on port 4422: \`ssh-pq-switch on\` refuses it. For a server people depend on, take the [latest release]($GITHUB_SERVER_URL/$repo/releases/latest).
+
+              curl -fsSL https://raw.githubusercontent.com/$repo/main/deploy/install.sh | sudo sh -s -- snapshot
+
+          The packaging key has not signed these files; GitHub attests that the run above built them: \`gh attestation verify <file> --repo $repo\`. [More]($GITHUB_SERVER_URL/$repo/blob/main/docs/snapshot.md).
+          EOF
+          if gh release view snapshot --repo "$repo" >/dev/null 2>&1; then
+            # The tag follows the packaging that built it. An update, not a
+            # creation, so nothing that listens for new tags hears of it.
+            gh api -X PATCH "repos/$repo/git/refs/tags/snapshot" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+            gh release view snapshot --repo "$repo" --json assets --jq '.assets[].name' |
+              while read -r old; do
+                gh release delete-asset snapshot "$old" --repo "$repo" --yes
+              done
+            gh release upload snapshot --repo "$repo" out/openssh-pq_*.deb out/SHA256SUMS
+            gh release edit snapshot --repo "$repo" --title "$title" --notes-file notes.md \
+              --prerelease --latest=false
+          else
+            gh release create snapshot --repo "$repo" --target "$GITHUB_SHA" --title "$title" \
+              --notes-file notes.md --prerelease --latest=false \
+              out/openssh-pq_*.deb out/SHA256SUMS
+          fi
+          echo "Published $VERSION" >> "$GITHUB_STEP_SUMMARY"
+
+  # What a user does, against what was just published: install the snapshot
+  # with deploy/install.sh, then go back to the release with it.
+  installs:
+    name: installs-${{ matrix.arch }}
+    needs: [pick, publish]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    env:
+      COMMIT: ${{ needs.pick.outputs.commit }}
+      SERIES: ${{ needs.pick.outputs.series }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the snapshot, then the release again
+        run: |
+          for series in $(echo "$SERIES" | tr -d '[]"' | tr ',' ' '); do
+            case "$series" in
+              jammy) image=ubuntu:22.04 ;;
+              noble) image=ubuntu:24.04 ;;
+              resolute) image=ubuntu:26.04 ;;
+              stonking) image=ubuntu:26.10 ;;
+              bookworm) image=debian:12 ;;
+              trixie) image=debian:13 ;;
+            esac
+            echo "::group::$image"
+            docker run --rm -v "$PWD/deploy:/deploy:ro" --env COMMIT "$image" sh -ec '
+              sh /deploy/install.sh snapshot
+              test "$(cat /opt/openssh-pq/SNAPSHOT)" = "$COMMIT"
+              dpkg-query -W -f "\${Version}\n" openssh-pq | grep -F "+git"
+              ssh-pq -Q kex | grep -Fx mlkem768x25519-sha256
+              sh /deploy/install.sh release
+              test ! -e /opt/openssh-pq/SNAPSHOT
+              dpkg-query -W -f "\${Version}\n" openssh-pq | grep -vF "+git"'
+            echo "::endgroup::"
+          done

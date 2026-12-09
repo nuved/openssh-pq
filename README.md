@@ -72,6 +72,7 @@ sudo ssh-pq-switch strict off    # the default: post-quantum preferred, nobody s
 
 - [Many servers: cloud-init, Ansible, Puppet](docs/fleet.md)
 - [Build it yourself, the tests and where they have passed, publishing](docs/develop.md)
+- [The snapshot: OpenSSH's development tree, rebuilt every week, for trying what comes next](docs/snapshot.md)
 - [Who signs what, and how to check it is OpenSSH's own source](docs/install.md#who-signs-what)
 
 ## Credits and licence

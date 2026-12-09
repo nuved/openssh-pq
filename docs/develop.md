@@ -61,6 +61,10 @@ CI builds every release on both architectures in a container, the RPMs in the Ro
 
 A change that touches only `README.md` or files under `docs/` needs no new version of the package: no changelog entry, no tag, no upload. It goes in by pull request like everything else, and CI sees that nothing a package is built from has changed, skips the builds and passes in under a minute (`tools/ci/what-changed.sh`).
 
+## The snapshot
+
+`SNAPSHOT=master scripts/build.sh` builds the newest commit of OpenSSH's development tree instead of the release; `scripts/fetch-snapshot.sh` fetches it and checks its signature. The `snapshot` workflow does that every Monday and publishes the result by itself. [What it is and how it differs](snapshot.md).
+
 ## Publishing to the PPA
 
 With the secret half of the packaging key, on Ubuntu or Debian:
