@@ -121,6 +121,24 @@ if [ -n "$SNAPSHOT" ]; then
     # debian/rules installs this file as /opt/openssh-pq/SNAPSHOT, which is
     # how ssh-pq-switch and a person tell a snapshot from a release.
     printf '%s\n' "$SNAPSHOT_COMMIT" > "$SOURCE_DIR/debian/snapshot"
+    # A released sshd-pq that serves port 22 is not to be replaced by a
+    # snapshot through an upgrade either.
+    cat > "$SOURCE_DIR/debian/openssh-pq.preinst" <<'PREINST'
+#!/bin/sh
+set -e
+
+if [ "${1:-}" = install ] || [ "${1:-}" = upgrade ]; then
+    state=$(sed -n 's/^server=//p' /var/lib/openssh-pq/state 2>/dev/null | head -n 1)
+    if [ "$state" = main ] || { [ "$state" = trial ] && [ -e /run/sshd-pq/trial.env ]; }; then
+        echo "openssh-pq: sshd-pq serves the distribution's ports on this machine, and a snapshot of OpenSSH's development tree stays on the side port. Run \"sudo ssh-pq-switch off\" first, then install the snapshot again." >&2
+        exit 1
+    fi
+fi
+
+#DEBHELPER#
+
+exit 0
+PREINST
     sed 's/^Description: .*/Description: development snapshot of OpenSSH, beside the system one/' \
         "$ROOT/debian/control" > "$SOURCE_DIR/debian/control"
     {

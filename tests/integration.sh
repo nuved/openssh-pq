@@ -358,6 +358,16 @@ if [ -f /opt/openssh-pq/SNAPSHOT ]; then
     fi
     [[ "$refusal" == *"not a release"* ]] || fail "ssh-pq-switch on failed for another reason: $refusal"
     echo "ok   status names commit $commit and \"on\" is refused"
+    # As on a machine where the released package serves port 22.
+    cp /var/lib/openssh-pq/state "$WORK/state.saved"
+    echo server=main >> /var/lib/openssh-pq/state
+    if dpkg -i "$PACKAGE" >"$WORK/preinst.out" 2>&1; then
+        fail "the snapshot installed over an sshd-pq that serves the distribution's ports"
+    fi
+    grep -qF 'ssh-pq-switch off' "$WORK/preinst.out" || fail "the install failed for another reason: $(cat "$WORK/preinst.out")"
+    cp "$WORK/state.saved" /var/lib/openssh-pq/state
+    dpkg -i "$PACKAGE" >/dev/null 2>&1 || fail "the snapshot does not install again after the state is back"
+    echo "ok   the snapshot refuses to replace an sshd-pq that serves the distribution's ports"
     echo "key types this snapshot knows: $(ssh-pq -Q key | paste -sd' ' -)"
 fi
 
