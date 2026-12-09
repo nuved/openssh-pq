@@ -84,8 +84,14 @@ if [ -n "$SNAPSHOT" ]; then
     [ "$#" -eq 3 ] || { echo "scripts/fetch-snapshot.sh gave no snapshot." >&2; exit 1; }
     SOURCE_VERSION=$1
     SNAPSHOT_COMMIT=$2
-    # The commit's time, so the same commit builds the same package.
-    SOURCE_DATE_EPOCH=$3
+    # The commit's time, so the same commit builds the same package; or a
+    # second after the newest changelog entry where the packaging is newer
+    # than the commit, since a changelog's entries must not go back in time.
+    if [ "$3" -gt "$SOURCE_DATE_EPOCH" ]; then
+        SOURCE_DATE_EPOCH=$3
+    else
+        SOURCE_DATE_EPOCH=$((SOURCE_DATE_EPOCH + 1))
+    fi
     DEB_VERSION=$SOURCE_VERSION-1~$TARGET.$PPA_REV
 else
     "$ROOT/scripts/fetch.sh"
