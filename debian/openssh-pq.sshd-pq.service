@@ -1,11 +1,11 @@
 [Unit]
-Description=OpenSSH 10.6 server with post-quantum algorithms (openssh-pq)
+Description=OpenSSH 10.7 server with post-quantum algorithms (openssh-pq)
 Documentation=man:ssh-pq-switch(8) man:sshd-pq(8)
 After=network.target
 ConditionPathExists=/etc/ssh-pq/sshd_config
 # Five failed starts in two minutes and the unit gives up. If it held the
 # distribution sshd's ports at that point, the fallback hands them back, so
-# a configuration that OpenSSH 10.6 rejects cannot leave port 22 unanswered.
+# a configuration that OpenSSH 10.7 rejects cannot leave port 22 unanswered.
 StartLimitIntervalSec=120
 StartLimitBurst=5
 OnFailure=ssh-pq-switch-fallback.service

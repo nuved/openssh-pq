@@ -53,7 +53,7 @@ The picture is drawn from the log of a real run by `tools/readme-images/test-run
 | AlmaLinux 9 | passed | not run |
 | AlmaLinux 10 | passed | not run |
 
-Every arm64 row and Rocky Linux 9 on amd64 are runs of 10.6p2-5 on 4 December 2026; 10.6p2-6, with the certificate checks, ran that day on Ubuntu 24.04 and Rocky Linux 9, arm64. The other amd64 rows are from 3 December 2026 with earlier 10.6p2 packages, before `ssh-pq-switch` learned the Red Hat family.
+Every arm64 row and Rocky Linux 9 on amd64 are runs of 10.7p1-5 on 4 December 2026; 10.7p1-6, with the certificate checks, ran that day on Ubuntu 24.04 and Rocky Linux 9, arm64. The other amd64 rows are from 3 December 2026 with earlier 10.7p1 packages, before `ssh-pq-switch` learned the Red Hat family.
 
 CI builds every release on both architectures in a container, the RPMs in the Rocky Linux and AlmaLinux images, and runs `tests/integration.sh`. A container has no systemd and no SELinux, so the switch itself is proven by the VM runs in the table.
 

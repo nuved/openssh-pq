@@ -20,9 +20,9 @@ For now it's built for Ubuntu 26.04, amd64 and arm64. Run the same command again
 | Signed by the packaging key | yes | no, GitHub attests the build |
 | Tested in VMs, with the switch | yes | no, the integration test in a container |
 
-A key or an option that exists only in the snapshot can still change before the release. Ubuntu 26.10 shows what that means: its OpenSSH 10.5 makes ML-DSA keys under a draft name that 10.6 refuses.
+A key or an option that exists only in the snapshot can still change before the release. Ubuntu 26.10 shows what that means: its OpenSSH 10.5 makes ML-DSA keys under a draft name that 10.7 refuses.
 
-`ssh-pq -V` prints the version of the last release, because that's what the development tree still calls itself. The commit is in `/opt/openssh-pq/SNAPSHOT`, in the package's version (`10.6p2+git<date>.<time>.<commit>`) and in `ssh-pq-switch status`.
+`ssh-pq -V` prints the version of the last release, because that's what the development tree still calls itself. The commit is in `/opt/openssh-pq/SNAPSHOT`, in the package's version (`10.7p1+git<date>.<time>.<commit>`) and in `ssh-pq-switch status`.
 
 ## How a new one gets there
 

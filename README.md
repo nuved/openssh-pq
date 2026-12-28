@@ -4,9 +4,9 @@
 [![release](https://img.shields.io/github/v/release/nuved/openssh-pq)](https://github.com/nuved/openssh-pq/releases/latest)
 [![licence](https://img.shields.io/github/license/nuved/openssh-pq)](LICENSE)
 
-OpenSSH 10.6p2 for Ubuntu 22.04, 24.04, 26.04 and 26.10, Debian 12 and 13, and Rocky Linux and AlmaLinux 9 and 10. It installs next to the release's own OpenSSH, and one command switches a server over to it and back.
+OpenSSH 10.7p1 for Ubuntu 22.04, 24.04, 26.04 and 26.10, Debian 12 and 13, and Rocky Linux and AlmaLinux 9 and 10. It installs next to the release's own OpenSSH, and one command switches a server over to it and back.
 
-OpenSSH 10.6 has both halves of post-quantum SSH: a key exchange that keeps today's sessions from being decrypted later (ML-KEM), and keys designed to withstand a quantum computer (ML-DSA). None of these releases ships it, and each keeps the OpenSSH it came with for its whole life. The package is OpenSSH's own source, unpatched, and [you can check that yourself](docs/install.md#check-that-it-is-opensshs-own-source).
+OpenSSH 10.7 has both halves of post-quantum SSH: a key exchange that keeps today's sessions from being decrypted later (ML-KEM), and keys designed to withstand a quantum computer (ML-DSA). None of these releases ships it, and each keeps the OpenSSH it came with for its whole life. The package is OpenSSH's own source, unpatched, and [you can check that yourself](docs/install.md#check-that-it-is-opensshs-own-source).
 
 <img src="docs/img/side-by-side.svg" alt="After install the distribution's sshd keeps port 22 and sshd-pq answers on port 4422 with the same logins; after ssh-pq-switch on and confirm, sshd-pq serves port 22 and the distribution's sshd is stopped but still installed" width="880">
 
@@ -22,9 +22,9 @@ OpenSSH 10.6 has both halves of post-quantum SSH: a key exchange that keeps toda
 | Debian 13 | 10.0 | yes (ML-KEM) | no |
 | Rocky Linux 9 | 9.9 | no | no |
 | Rocky Linux 10 | 9.9 | yes (ML-KEM) | no |
-| **any of them with openssh-pq** | **10.6** | **yes (ML-KEM)** | **yes** |
+| **any of them with openssh-pq** | **10.7** | **yes (ML-KEM)** | **yes** |
 
-Measured in fresh cloud images in December 2026. Three of the "no" answers have a story: Ubuntu 22.04 has sntrup761 but its client asks for classical curve25519 first; Rocky Linux 9 has both key exchanges built in and its crypto policy turns them off; Ubuntu 26.10 makes ML-DSA keys under a draft name (`ssh-mldsa44-ed25519@openssh.com`) that 10.6 refuses.
+Measured in fresh cloud images in December 2026. Three of the "no" answers have a story: Ubuntu 22.04 has sntrup761 but its client asks for classical curve25519 first; Rocky Linux 9 has both key exchanges built in and its crypto policy turns them off; Ubuntu 26.10 makes ML-DSA keys under a draft name (`ssh-mldsa44-ed25519@openssh.com`) that 10.7 refuses.
 
 ## Install
 

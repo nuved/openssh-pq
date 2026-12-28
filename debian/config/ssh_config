@@ -1,6 +1,6 @@
 # Client defaults for ssh-pq, scp-pq, sftp-pq and the other -pq tools.
 #
-# OpenSSH 10.6 already prefers the hybrid post-quantum key exchange
+# OpenSSH 10.7 already prefers the hybrid post-quantum key exchange
 # (mlkem768x25519-sha256, then sntrup761x25519-sha512), falls back to the
 # classical ones for older servers and says so when it does. Nothing here
 # narrows that: these tools reach every server the distribution's ssh

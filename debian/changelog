@@ -1,3 +1,9 @@
+openssh-pq (10.7p1-1) unstable; urgency=medium
+
+  * New upstream release 10.7p1.
+
+ -- Novid <support@nimanou.com>  Mon, 28 Dec 2026 14:27:15 +0000
+
 openssh-pq (10.6p2-7) unstable; urgency=medium
 
   * ssh-pq-switch: a package built from OpenSSH's development tree (a

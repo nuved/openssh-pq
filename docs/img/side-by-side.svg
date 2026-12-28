@@ -21,7 +21,7 @@
   <line x1="134" y1="173" x2="196" y2="173" stroke="#57606a" stroke-width="1.5" marker-end="url(#a)"/>
   <rect x="200" y="146" width="212" height="54" rx="6" fill="#dafbe1" stroke="#1a7f37"/>
   <text x="306" y="169" font-size="14" font-weight="600" text-anchor="middle" fill="#1f2328">sshd-pq</text>
-  <text x="306" y="188" font-size="12" text-anchor="middle" fill="#24292f">OpenSSH 10.6: ML-KEM, ML-DSA</text>
+  <text x="306" y="188" font-size="12" text-anchor="middle" fill="#24292f">OpenSSH 10.7: ML-KEM, ML-DSA</text>
 
   <path d="M306 200V246" stroke="#57606a" stroke-width="1.5" stroke-dasharray="4 3" fill="none" marker-end="url(#a)"/>
   <path d="M412 93H427V279H416" stroke="#57606a" stroke-width="1.5" stroke-dasharray="4 3" fill="none" marker-end="url(#a)"/>
@@ -36,7 +36,7 @@
   <line x1="562" y1="93" x2="624" y2="93" stroke="#57606a" stroke-width="1.5" marker-end="url(#a)"/>
   <rect x="628" y="66" width="212" height="54" rx="6" fill="#dafbe1" stroke="#1a7f37"/>
   <text x="734" y="89" font-size="14" font-weight="600" text-anchor="middle" fill="#1f2328">sshd-pq</text>
-  <text x="734" y="108" font-size="12" text-anchor="middle" fill="#24292f">OpenSSH 10.6: ML-KEM, ML-DSA</text>
+  <text x="734" y="108" font-size="12" text-anchor="middle" fill="#24292f">OpenSSH 10.7: ML-KEM, ML-DSA</text>
 
   <rect x="628" y="146" width="212" height="54" rx="6" fill="#f6f8fa" stroke="#8c959f" stroke-dasharray="5 4"/>
   <text x="734" y="169" font-size="14" font-weight="600" text-anchor="middle" fill="#57606a">the distribution's sshd</text>

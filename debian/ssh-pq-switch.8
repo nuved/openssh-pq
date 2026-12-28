@@ -6,7 +6,7 @@ ssh-pq-switch \- move sshd-pq onto the distribution sshd's ports and back
 .RB { status | on | confirm | off | strict | client | reload | refresh }
 .RI [ arguments ]
 .SH DESCRIPTION
-The openssh-pq package installs OpenSSH 10.6 next to the distribution's own.
+The openssh-pq package installs OpenSSH 10.7 next to the distribution's own.
 Its server,
 .BR sshd-pq (8),
 starts on TCP port 4422, follows the access rules of
@@ -103,7 +103,7 @@ Host keys, strict mode and the Include of the distribution's configuration,
 written by this command. Two more things appear only where they are needed.
 .I native/
 is a copy of the distribution's settings files without the keywords that its
-own sshd knows and OpenSSH 10.6 does not (Red Hat's GSSAPIKexAlgorithms);
+own sshd knows and OpenSSH 10.7 does not (Red Hat's GSSAPIKexAlgorithms);
 .B status
 names them.
 .I 30-algorithms.conf

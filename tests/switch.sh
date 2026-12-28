@@ -157,7 +157,7 @@ phase1)
     systemctl reload "$NATIVE.service" 2>/dev/null || systemctl restart "$NATIVE.service"
     ssh-pq-switch refresh
     banner 22 > "$NATIVE_BANNER"
-    case "$(native_version)" in *OpenSSH_10.6*) fail "port 22 is already OpenSSH 10.6" ;; esac
+    case "$(native_version)" in *OpenSSH_10.7*) fail "port 22 is already OpenSSH 10.7" ;; esac
     /usr/bin/ssh-keyscan -p 22 127.0.0.1 2>/dev/null | sed 's/^127.0.0.1 /127.0.0.1,[127.0.0.1]:4422 /' > "$KNOWN"
     [ -s "$KNOWN" ] || fail "could not read the distribution sshd's host keys"
     echo "distribution sshd: $(native_version)"
@@ -169,7 +169,7 @@ phase1)
     step "Side by side"
     expect_state "side by side"
     expect_banner 22 "$(native_version)"
-    expect_banner 4422 OpenSSH_10.6
+    expect_banner 4422 OpenSSH_10.7
     expect_logins 22 "distribution sshd, port 22"
     expect_logins 4422 "sshd-pq, port 4422"
     if selinux_enforcing; then
@@ -227,7 +227,7 @@ phase1)
     ssh-pq-switch on --timeout "$TRIAL"
     armed=$(date +%s)
     expect_state trial
-    expect_banner 22 OpenSSH_10.6
+    expect_banner 22 OpenSSH_10.7
     expect_logins 22 "sshd-pq on port 22 (trial)"
     [ "$(ssh-pq-switch on 2>&1 || true)" != "" ] || fail "a second on said nothing"
     if ssh-pq-switch confirm 2>"$DIR/confirm.err"; then
@@ -247,7 +247,7 @@ phase1)
     [ $(($(date +%s) - armed)) -ge "$TRIAL" ] || fail "went back before the trial ended"
     expect_state "side by side"
     expect_banner 22 "$(native_version)"
-    expect_banner 4422 OpenSSH_10.6
+    expect_banner 4422 OpenSSH_10.7
     expect_logins 22 "distribution sshd again"
     [ "$(units)" = "$(cat "$DIR/units_before")" ] || fail "units changed: $(units)"
     echo "ok   units as before: $(units)"
@@ -263,7 +263,7 @@ phase1)
     ssh-pq-switch on --timeout 3600
     expect_state trial
     [ "$(status_says 'was not confirmed')" = 0 ] || fail "status still shows the earlier rollback during a new trial"
-    expect_banner 22 OpenSSH_10.6
+    expect_banner 22 OpenSSH_10.7
     echo "phase1 passed; reboot now"
     ;;
 
@@ -274,12 +274,12 @@ phase2)
         { ssh-pq-switch status; fail "status does not say a reboot ended the trial"; }
     echo "ok   status says a reboot ended the unconfirmed trial"
     expect_banner 22 "$(native_version)"
-    expect_banner 4422 OpenSSH_10.6
+    expect_banner 4422 OpenSSH_10.7
     expect_logins 22 "distribution sshd after reboot"
 
     step "on, then confirm from a login through sshd-pq"
     ssh-pq-switch on --timeout 600
-    expect_banner 22 OpenSSH_10.6
+    expect_banner 22 OpenSSH_10.7
     key_login 22 'sudo ssh-pq-switch confirm' || { tail -n 20 "$DIR/log" >&2; fail "confirm through sshd-pq"; }
     expect_state switched
     [ "$(status_says 'was not confirmed')" = 0 ] || fail "status still mentions an unconfirmed trial after confirm"
@@ -300,7 +300,7 @@ phase2)
         dnf -y reinstall openssh-server >/dev/null
     fi
     [ "$(systemctl is-active "$NATIVE.service" || true)" != active ] || fail "the reinstall started the distribution's sshd"
-    expect_banner 22 OpenSSH_10.6
+    expect_banner 22 OpenSSH_10.7
     expect_state switched
     echo "phase2 passed; reboot now"
     ;;
@@ -309,11 +309,11 @@ phase3)
     step "The confirmed switch survives a reboot"
     expect_state switched
     expect_etc_ssh_untouched "while sshd-pq serves port 22"
-    expect_banner 22 OpenSSH_10.6
+    expect_banner 22 OpenSSH_10.7
     expect_logins 22 "sshd-pq on port 22 after reboot"
     ssh-pq-switch reload
     until_ok key_login 22 || fail "sshd-pq does not answer after a reload while switched"
-    expect_banner 22 OpenSSH_10.6
+    expect_banner 22 OpenSSH_10.7
     [ "$(systemctl is-active "$NATIVE.service" || true)" != active ] || fail "reload started the distribution's sshd"
     # With the distribution's sshd stopped, sshd-pq must still follow its
     # settings and not drop to its own rules, which take no password.
@@ -331,7 +331,7 @@ phase3)
     ssh-pq-switch strict off
     sleep 1
 
-    step "A configuration that 10.6 rejects: systemd hands port 22 back"
+    step "A configuration that 10.7 rejects: systemd hands port 22 back"
     echo 'NoSuchKeyword yes' > /etc/ssh-pq/sshd_config.d/zz-broken.conf
     systemctl restart sshd-pq 2>/dev/null || true
     for _ in $(seq 1 120); do
@@ -344,16 +344,16 @@ phase3)
     rm -f /etc/ssh-pq/sshd_config.d/zz-broken.conf
     systemctl reset-failed sshd-pq
     systemctl restart sshd-pq
-    expect_banner 4422 OpenSSH_10.6
+    expect_banner 4422 OpenSSH_10.7
 
     step "off: the distribution's sshd is back"
     ssh-pq-switch on --timeout 600
     ssh-pq-switch confirm --force
-    expect_banner 22 OpenSSH_10.6
+    expect_banner 22 OpenSSH_10.7
     ssh-pq-switch off
     expect_state "side by side"
     expect_banner 22 "$(native_version)"
-    expect_banner 4422 OpenSSH_10.6
+    expect_banner 4422 OpenSSH_10.7
     expect_logins 22 "distribution sshd, port 22"
     [ "$(units)" = "$(cat "$DIR/units_before")" ] || fail "units differ from the start: $(units)"
     echo "ok   units as at the start: $(units)"
@@ -363,7 +363,7 @@ phase3)
     step "Removing the package while switched hands port 22 back first"
     ssh-pq-switch on --timeout 600
     ssh-pq-switch confirm --force
-    expect_banner 22 OpenSSH_10.6
+    expect_banner 22 OpenSSH_10.7
     if command -v apt-get >/dev/null 2>&1; then
         DEBIAN_FRONTEND=noninteractive apt-get remove -y openssh-pq >/dev/null
     else

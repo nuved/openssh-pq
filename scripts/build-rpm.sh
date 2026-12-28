@@ -73,7 +73,7 @@ cp "$UPSTREAM_DIR/openssh-$VERSION.tar.gz" "$UPSTREAM_DIR/openssh-$VERSION.tar.g
 cp "$ROOT/debian/ssh-pq-switch" "$ROOT/debian/ssh-pq-switch.8" \
     "$ROOT/debian/config/sshd_config" "$ROOT/rpm/sshd-pq.pam" \
     "$ROOT/rpm/sshd-not-to-be-run.conf" "$BUILD_DIR/SOURCES/"
-# Red Hat's client settings include its crypto policy, which OpenSSH 10.6
+# Red Hat's client settings include its crypto policy, which OpenSSH 10.7
 # cannot read as it is; ssh-pq-switch hands them over through a file of its own.
 sed 's|^Include /etc/ssh/ssh_config.d/\*\.conf$|Include /etc/ssh-pq/generated/client/ssh_config|' \
     "$ROOT/debian/config/ssh_config" > "$BUILD_DIR/SOURCES/ssh_config"
@@ -86,7 +86,7 @@ cp "$ROOT/debian/openssh-pq.ssh-pq-switch-fallback.service" \
     "$BUILD_DIR/SOURCES/ssh-pq-switch-fallback.service"
 
 # The spec, with debian/changelog as its %changelog:
-#   openssh-pq (10.6p2-4) unstable; urgency=medium      * Thu Dec 03 2026 Novid <mail> - 10.6p2-4
+#   openssh-pq (10.7p1-4) unstable; urgency=medium      * Thu Dec 03 2026 Novid <mail> - 10.7p1-4
 #     * Text                                        ->  - Text
 #    -- Novid <mail>  Thu, 03 Dec 2026 21:49:09 +0100
 {

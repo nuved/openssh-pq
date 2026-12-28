@@ -6,7 +6,7 @@ PREFIX=/opt/openssh-pq
 ETC=/etc/ssh-pq
 GEN=$ETC/generated
 # A copy of the distribution's settings files without the keywords OpenSSH
-# 10.6 does not know; made only where they have such keywords.
+# 10.7 does not know; made only where they have such keywords.
 MIRROR=$GEN/native
 # The same for the client, readable by every user. Not *.conf directly under
 # $GEN: sshd-pq includes those.
@@ -276,13 +276,13 @@ mirror_tree() {
 }
 
 # Does the distribution's own sshd accept its settings? Only then is a keyword
-# that OpenSSH 10.6 rejects one of the distribution's own and not a typing
+# that OpenSSH 10.7 rejects one of the distribution's own and not a typing
 # mistake, which must stay an error.
 native_accepts() {
     [ -x "$NATIVE_SSHD" ] && "$NATIVE_SSHD" -t -f "$NATIVE_CONFIG" >/dev/null 2>&1
 }
 
-# Line $2 of file $1 is an algorithm list with names OpenSSH 10.6 does not
+# Line $2 of file $1 is an algorithm list with names OpenSSH 10.7 does not
 # have (Red Hat's crypto policy lists mlkem1024nistp384-sha384). Rewrite it
 # without them. Taking a name off a list of what is allowed loosens nothing.
 trim_list() {
@@ -333,7 +333,7 @@ trim_list() {
     if [ -n "$kept" ]; then
         text="$keyword $sign$kept"
     else
-        text="# OpenSSH 10.6 has none of these: $text"
+        text="# OpenSSH 10.7 has none of these: $text"
     fi
     awk -v n="$line" -v text="$text" 'NR == n { print text; next } { print }' "$file" > "$file.new" &&
         chmod --reference="$file" "$file.new" && mv "$file.new" "$file" || return 1
@@ -364,9 +364,9 @@ filter_mirror() {
             sed -n "s|^\($root/[^:]*\): line \([0-9][0-9]*\): Bad configuration option: \(.*\)\$|\1 \2 \3|p")
         if [ -n "$bad" ]; then
             while read -r file line word; do
-                sed -i "${line}s/^/# OpenSSH 10.6 does not know this keyword: /" "$file" || return 1
+                sed -i "${line}s/^/# OpenSSH 10.7 does not know this keyword: /" "$file" || return 1
                 # The server reports a keyword as written, the client in lowercase.
-                word=$(sed -n "${line}s/^# OpenSSH 10.6 does not know this keyword:[[:space:]]*\([^[:space:]=]*\).*/\1/p" "$file")
+                word=$(sed -n "${line}s/^# OpenSSH 10.7 does not know this keyword:[[:space:]]*\([^[:space:]=]*\).*/\1/p" "$file")
                 case " $left_out " in *" $word "*) ;; *) left_out="${left_out:+$left_out }$word" ;; esac
                 changed=1
             done <<LINES
@@ -439,7 +439,7 @@ write_algorithms() {
 
 # The client's turn, where its ssh_config asks for it (the RPM's does): the
 # settings in /etc/ssh/ssh_config.d reach ssh-pq through $CLIENT_GEN, as they
-# are or, where OpenSSH 10.6 stops at them, as a filtered copy.
+# are or, where OpenSSH 10.7 stops at them, as a filtered copy.
 client_reads() {
     "$PREFIX/bin/ssh" -F "$CLIENT_CONFIG" -G localhost
 }
@@ -478,7 +478,7 @@ refresh_client() {
         rm -rf "$CLIENT_MIRROR"
         source_dir=
         write_client "" ""
-        warn "OpenSSH 10.6 does not accept the client settings in $NATIVE_CLIENT_DIR:"
+        warn "OpenSSH 10.7 does not accept the client settings in $NATIVE_CLIENT_DIR:"
         printf '%s\n' "$error" | sed 's/^/    /' >&2
         warn "ssh-pq and the other -pq tools run without them until that is fixed"
     fi
@@ -533,7 +533,7 @@ refresh() {
         else
             rm -rf "$MIRROR"
             left_out=
-            warn "OpenSSH 10.6 does not accept $NATIVE_CONFIG as it is:"
+            warn "OpenSSH 10.7 does not accept $NATIVE_CONFIG as it is:"
             printf '%s\n' "$error" | sed 's/^/    /' >&2
             warn "sshd-pq falls back to its own rules (public keys only) until that is fixed"
         fi
@@ -728,7 +728,7 @@ cmd_on() {
 
     left_out=$(state_get left_out)
     if [ -n "$left_out" ]; then
-        say "sshd-pq reads $NATIVE_CONFIG without what OpenSSH 10.6 does not know: $left_out"
+        say "sshd-pq reads $NATIVE_CONFIG without what OpenSSH 10.7 does not know: $left_out"
         say ""
     fi
     cat <<EOF
@@ -907,7 +907,7 @@ cmd_status() {
             say "logins:      as in $NATIVE_CONFIG"
             left_out=$(state_get left_out)
             if [ -n "$left_out" ]; then
-                say "             without what OpenSSH 10.6 does not know: $left_out"
+                say "             without what OpenSSH 10.7 does not know: $left_out"
             fi
             ;;
         *) say "logins:      own rules, public keys only" ;;
@@ -929,7 +929,7 @@ cmd_status() {
     fi
     client_left_out=$(state_get client_left_out)
     if [ -n "$client_left_out" ]; then
-        say "             ssh-pq reads $NATIVE_CLIENT_DIR without what OpenSSH 10.6 does not know: $client_left_out"
+        say "             ssh-pq reads $NATIVE_CLIENT_DIR without what OpenSSH 10.7 does not know: $client_left_out"
     fi
 }
 

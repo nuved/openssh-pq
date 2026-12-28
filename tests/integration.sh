@@ -340,7 +340,7 @@ step "client switch: plain ssh and ssh-keygen become the new ones"
 # /usr/local/bin.)
 as_user() { su - "$TEST_USER" -c "$1"; }
 ssh-pq-switch client on
-[[ "$(as_user 'ssh -V' 2>&1)" == *OpenSSH_10.6* ]] || fail "ssh is not the new client: $(as_user 'ssh -V' 2>&1)"
+[[ "$(as_user 'ssh -V' 2>&1)" == *OpenSSH_10.7* ]] || fail "ssh is not the new client: $(as_user 'ssh -V' 2>&1)"
 as_user 'ssh-keygen -q -t mldsa44-ed25519 -N "" -f plain_name_key && ssh-keygen -l -f plain_name_key.pub'
 ssh-pq-switch client off
 if [ -n "$DISTRO_SSH" ]; then

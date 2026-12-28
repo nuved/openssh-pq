@@ -4,7 +4,7 @@
 
 `deploy/` holds the install in the forms people roll servers out with. All of them only install: port 22 stays with the distribution's sshd and `sshd-pq` answers on port 4422.
 
-`install.sh` runs in CI in the six Ubuntu and Debian releases and in the Rocky Linux and AlmaLinux 9 and 10 images. The Ansible and Puppet recipes install from the PPA, so they're for Ubuntu. Both ran on a fresh Ubuntu 24.04 VM on 4 December 2026 (Ansible core 2.16, Puppet 8.4 with puppetlabs-apt 11.5): the first run installed 10.6p2-5 and started `sshd-pq`, the second changed nothing. `switch.yml` below has run for real too.
+`install.sh` runs in CI in the six Ubuntu and Debian releases and in the Rocky Linux and AlmaLinux 9 and 10 images. The Ansible and Puppet recipes install from the PPA, so they're for Ubuntu. Both ran on a fresh Ubuntu 24.04 VM on 4 December 2026 (Ansible core 2.16, Puppet 8.4 with puppetlabs-apt 11.5): the first run installed 10.7p1-5 and started `sshd-pq`, the second changed nothing. `switch.yml` below has run for real too.
 
 | You use | Take | How |
 |---|---|---|
