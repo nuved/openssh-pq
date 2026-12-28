@@ -35,6 +35,16 @@ done
 [ -n "$list" ] || die "$changes lists no files"
 case "$list$changes" in *[{}]*) die "a file name with braces cannot be uploaded" ;; esac
 
-curl -fsS --user anonymous:upload --ftp-create-dirs \
-    -T "{$list$changes}" "ftp://ppa.launchpad.net/~$owner/ubuntu/$name/"
+# --fail-early: without it curl goes on to the next file after one fails and
+# reports only the last one, so a session that lost a file looked uploaded
+# (10.7p1-1 for jammy, 28 December 2026). A session that broke is sent again
+# whole: Launchpad throws away one that does not hold every file.
+attempt=1
+until curl -fsS --fail-early --user anonymous:upload --ftp-create-dirs \
+    -T "{$list$changes}" "ftp://ppa.launchpad.net/~$owner/ubuntu/$name/"; do
+    [ "$attempt" -lt 3 ] || die "could not upload $changes in $attempt attempts"
+    attempt=$((attempt + 1))
+    echo "upload.sh: the upload broke off; sending $changes again (attempt $attempt)" >&2
+    sleep 20
+done
 printf 'Uploaded %s to %s. Launchpad mails the result to the signer.\n' "$changes" "$PPA"
