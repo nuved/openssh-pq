@@ -50,10 +50,19 @@ done
 # As root (a build in a container), sshd would ask for the package's own
 # account and its empty directory, which exist only once the package is
 # installed; it runs as "nobody" instead, as any builder's own user would.
+# The server's three programs go there as copies, because "nobody" cannot
+# reach a build tree under /root, where rpmbuild puts it.
 AS_USER=
+SERVER=$BUILD
 if [ "$(id -u)" -eq 0 ]; then
     command -v runuser >/dev/null 2>&1 ||
         { echo "handshake.sh: as root this needs runuser (util-linux)" >&2; exit 1; }
+    SERVER=$WORK/server
+    mkdir "$SERVER"
+    cp "$BUILD/sshd" "$BUILD/sshd-session" "$BUILD/sshd-auth" "$SERVER/"
+    sed -i "s|^SshdSessionPath .*|SshdSessionPath $SERVER/sshd-session|; s|^SshdAuthPath .*|SshdAuthPath $SERVER/sshd-auth|" \
+        "$WORK/sshd_config"
+    chmod 0755 "$WORK"
     chown -R nobody "$WORK"
     AS_USER="runuser -u nobody --"
 fi
@@ -63,7 +72,7 @@ PORT=
 for try in 1 2 3 4 5 6 7 8; do
     candidate=$((20000 + ($$ * 7 + try * 1009) % 20000))
     # shellcheck disable=SC2086  # AS_USER is a command and its arguments, or empty
-    $AS_USER "$BUILD/sshd" -D -e -f "$WORK/sshd_config" -p "$candidate" 2> "$WORK/sshd.log" &
+    $AS_USER "$SERVER/sshd" -D -e -f "$WORK/sshd_config" -p "$candidate" 2> "$WORK/sshd.log" &
     SSHD_PID=$!
     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
         if grep -q 'Server listening' "$WORK/sshd.log"; then
