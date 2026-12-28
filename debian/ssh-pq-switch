@@ -164,9 +164,12 @@ write_host_keys() {
     # through the included /etc/ssh/sshd_config.
     {
         echo "# Written by ssh-pq-switch refresh; do not edit."
-        echo "# The hybrid ML-DSA key, then the keys this machine is already known by,"
+        echo "# The hybrid ML-DSA keys, then the keys this machine is already known by,"
         echo "# so no client sees a changed host key."
         echo "HostKey $ETC/ssh_host_mldsa44_ed25519_key"
+        if [ -s "$ETC/ssh_host_mldsa87_p384_key" ]; then
+            echo "HostKey $ETC/ssh_host_mldsa87_p384_key"
+        fi
         found=0
         for key in $(native_host_keys); do
             found=1
@@ -509,6 +512,11 @@ write_policy_standalone() {
 refresh() {
     mkdir -p "$GEN" "$STATE_DIR" "$ETC/sshd_config.d" || return 1
     ensure_host_key mldsa44-ed25519 "$ETC/ssh_host_mldsa44_ed25519_key" || return 1
+    # ML-DSA-87 with ECDSA P-384, the hybrid with the wider margin: OpenSSH
+    # has it from 10.7 on, and its sshd looks for this host key by default.
+    if "$PREFIX/bin/ssh" -Q key | grep -qFx ssh-mldsa87-p384; then
+        ensure_host_key mldsa87-p384 "$ETC/ssh_host_mldsa87_p384_key" || return 1
+    fi
     if [ -z "$(native_host_keys)" ]; then
         ensure_host_key ed25519 "$ETC/ssh_host_ed25519_key" || return 1
     fi
@@ -808,7 +816,7 @@ cmd_strict() {
         home=$(getent passwd "$user" | cut -d: -f6)
         # The name must end there: a key made by OpenSSH 10.5 is called
         # ssh-mldsa44-ed25519@openssh.com, and this sshd does not accept it.
-        if ! grep -qs '^[^#]*ssh-mldsa44-ed25519[[:space:]]' "$home/.ssh/authorized_keys" \
+        if ! grep -Eqs '^[^#]*ssh-mldsa(44-ed25519|87-p384)[[:space:]]' "$home/.ssh/authorized_keys" \
             "$home/.ssh/authorized_keys2"; then
             die "$user has no ML-DSA key in $home/.ssh/authorized_keys and would be locked out of sshd-pq. Make one (ssh-keygen-pq -t mldsa44-ed25519), install it, then try again (or pass --force)."
         fi

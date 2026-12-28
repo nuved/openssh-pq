@@ -1,6 +1,18 @@
 openssh-pq (10.7p1-1) unstable; urgency=medium
 
-  * New upstream release 10.7p1.
+  * New upstream release 10.7p1: many bug fixes, some of them security
+    fixes, and a second hybrid key type, ML-DSA-87 with ECDSA P-384
+    (ssh-mldsa87-p384). Its release notes list what changed for existing
+    setups: https://www.openssh.com/txt/release-10.7
+  * sshd-pq gets a host key of the new type next to the ML-DSA-44 with
+    Ed25519 one, as OpenSSH's own sshd looks for by default, and
+    ssh-pq-switch strict full counts a user's ssh-mldsa87-p384 key.
+  * Built without link-time optimisation. With it, GCC 11 on amd64
+    (Ubuntu 22.04) made an sshd that failed every mlkem768x25519-sha256 key
+    exchange with "incorrect signature".
+  * The build now ends with a handshake between the sshd and the ssh just
+    built, over every key exchange and each ML-DSA host key; a build that
+    fails one is not packaged.
 
  -- Novid <support@nimanou.com>  Mon, 28 Dec 2026 14:27:15 +0000
 

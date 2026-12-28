@@ -1,6 +1,10 @@
 #!/usr/bin/make -f
 
-export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+# No link-time optimisation, which Ubuntu turns on by default: built with it
+# by GCC 11 on amd64 (Ubuntu 22.04), the sshd of OpenSSH 10.7p1 fails every
+# mlkem768x25519-sha256 key exchange with "incorrect signature". The same
+# compiler without it builds one that works.
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all optimize=-lto
 export DEB_CFLAGS_MAINT_APPEND = -ffile-prefix-map=$(CURDIR)=.
 
 PACKAGE_ROOT = $(CURDIR)/debian/openssh-pq
@@ -31,16 +35,17 @@ override_dh_auto_configure:
 		--with-superuser-path=$(SUPERUSER_PATH) \
 		--disable-strip
 
-# The build must have the algorithms this package exists for; a Launchpad
-# builder has no network, so nothing here reaches out.
+# The build must have the algorithms this package exists for, and its sshd
+# and ssh must complete a handshake with each of them (debian/handshake.sh):
+# a compiler can break that and still hand over a build. A Launchpad builder
+# has no network, so nothing here reaches beyond 127.0.0.1.
 override_dh_auto_test:
 	@set -e; \
 	./ssh -Q kex | grep -Fx 'mlkem768x25519-sha256'; \
 	./ssh -Q kex | grep -Fx 'sntrup761x25519-sha512'; \
 	./ssh -Q key | grep -Fx 'ssh-mldsa44-ed25519'; \
-	tmpdir=$$(mktemp -d); \
-	trap 'rm -rf "$$tmpdir"' EXIT; \
-	./ssh-keygen -q -t mldsa44-ed25519 -N '' -f "$$tmpdir/key"; \
+	./ssh -Q key | grep -Fx 'ssh-mldsa87-p384'; \
+	sh debian/handshake.sh .; \
 	sh -n debian/ssh-pq-switch
 
 override_dh_auto_install:

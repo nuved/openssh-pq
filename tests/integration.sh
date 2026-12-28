@@ -152,6 +152,7 @@ ssh-pq -V 2>&1
 ssh-pq -Q kex | grep -Fx mlkem768x25519-sha256
 ssh-pq -Q kex | grep -Fx sntrup761x25519-sha512
 ssh-pq -Q key | grep -Fx ssh-mldsa44-ed25519
+ssh-pq -Q key | grep -Fx ssh-mldsa87-p384
 /usr/sbin/sshd-pq -t -f /etc/ssh-pq/sshd_config
 # Keywords in lowercase, whichever way this sshd prints them.
 /usr/sbin/sshd-pq -T -f /etc/ssh-pq/sshd_config -p "$PORT" |
@@ -159,6 +160,7 @@ ssh-pq -Q key | grep -Fx ssh-mldsa44-ed25519
 grep -E '^kexalgorithms mlkem768x25519-sha256,' "$WORK/server.conf" ||
     fail "post-quantum key exchange is not the server's first choice"
 grep -Fx "hostkey $HOST_KEY" "$WORK/server.conf"
+grep -Fx "hostkey /etc/ssh-pq/ssh_host_mldsa87_p384_key" "$WORK/server.conf"
 if [ -s /etc/ssh/ssh_host_ed25519_key ]; then
     grep -Fx 'hostkey /etc/ssh/ssh_host_ed25519_key' "$WORK/server.conf" ||
         fail "the machine's existing host key is not offered"
@@ -194,8 +196,9 @@ else
     ssh-keygen-pq -q -t ed25519 -N '' -f "$WORK/id_ed25519"
 fi
 ssh-keygen-pq -q -t mldsa44-ed25519 -N '' -f "$WORK/id_mldsa"
+ssh-keygen-pq -q -t mldsa87-p384 -N '' -f "$WORK/id_mldsa87"
 install -d -o "$TEST_USER" -g "$TEST_USER" -m 0700 "$HOME_DIR/.ssh"
-cat "$WORK/id_ed25519.pub" "$WORK/id_mldsa.pub" > "$HOME_DIR/.ssh/authorized_keys"
+cat "$WORK/id_ed25519.pub" "$WORK/id_mldsa.pub" "$WORK/id_mldsa87.pub" > "$HOME_DIR/.ssh/authorized_keys"
 chown "$TEST_USER:$TEST_USER" "$HOME_DIR/.ssh/authorized_keys"
 chmod 0600 "$HOME_DIR/.ssh/authorized_keys"
 start_daemon
@@ -204,6 +207,9 @@ wait_port
 step "Default mode: post-quantum where the client can, nobody shut out"
 expect_login "new client, ML-DSA key" ssh-pq "$WORK/id_mldsa"
 [ "$(kex_of)" = mlkem768x25519-sha256 ] || fail "new client did not get ML-KEM"
+expect_login "new client, ML-DSA-87 with P-384 key, and that host key" ssh-pq "$WORK/id_mldsa87" \
+    -o HostKeyAlgorithms=ssh-mldsa87-p384
+[ "$(hostkey_of)" = ssh-mldsa87-p384 ] || fail "host key algorithm is $(hostkey_of)"
 expect_login "new client, existing Ed25519 key" ssh-pq "$WORK/id_ed25519"
 [ "$(kex_of)" = mlkem768x25519-sha256 ] || fail "new client did not get ML-KEM"
 expect_login "new client told to use a classical key exchange" ssh-pq "$WORK/id_ed25519" \
@@ -310,6 +316,7 @@ if SUDO_USER=$TEST_USER ssh-pq-switch strict full 2>/dev/null; then :; else fail
 apply_config
 expect_login "new client, ML-DSA key" ssh-pq "$WORK/id_mldsa"
 [ "$(hostkey_of)" = ssh-mldsa44-ed25519 ] || fail "host key algorithm is $(hostkey_of)"
+expect_login "new client, ML-DSA-87 with P-384 key" ssh-pq "$WORK/id_mldsa87"
 expect_refused "existing Ed25519 key" ssh-pq "$WORK/id_ed25519"
 trust_cas on
 expect_login "new client, certificate from the hybrid CA" ssh-pq "$WORK/id_cert"
@@ -330,8 +337,16 @@ echo "ssh-mldsa44-ed25519@openssh.com AAAAdraftname made-by-10.5" > "$DRAFT_HOME
 if SUDO_USER=$DRAFT_USER ssh-pq-switch strict full 2>/dev/null; then
     fail "strict full accepted for a user whose only ML-DSA key has the 10.5 name"
 fi
-userdel --remove "$DRAFT_USER" >/dev/null 2>&1
 echo "ok   strict full is refused when the only ML-DSA key has the name OpenSSH 10.5 gave it"
+# The other hybrid, ML-DSA-87 with P-384, logs in under strict full, so it counts.
+cat "$WORK/id_mldsa87.pub" > "$DRAFT_HOME/.ssh/authorized_keys"
+if SUDO_USER=$DRAFT_USER ssh-pq-switch strict full >/dev/null 2>&1; then :; else
+    fail "strict full refused for a user whose ML-DSA key is an ML-DSA-87 with P-384 one"
+fi
+ssh-pq-switch strict off
+apply_config
+userdel --remove "$DRAFT_USER" >/dev/null 2>&1
+echo "ok   strict full is accepted when the user's ML-DSA key is an ML-DSA-87 with P-384 one"
 expect_login "back to default: existing Ed25519 key" ssh-pq "$WORK/id_ed25519"
 
 step "client switch: plain ssh and ssh-keygen become the new ones"
@@ -340,7 +355,12 @@ step "client switch: plain ssh and ssh-keygen become the new ones"
 # /usr/local/bin.)
 as_user() { su - "$TEST_USER" -c "$1"; }
 ssh-pq-switch client on
-[[ "$(as_user 'ssh -V' 2>&1)" == *OpenSSH_10.7* ]] || fail "ssh is not the new client: $(as_user 'ssh -V' 2>&1)"
+# Compared with what the package's own client says, not with a version
+# written here: a snapshot of OpenSSH's development tree carries the next one.
+[ "$(as_user 'ssh -V' 2>&1)" = "$(ssh-pq -V 2>&1)" ] ||
+    fail "ssh is not the new client: $(as_user 'ssh -V' 2>&1), and ssh-pq is $(ssh-pq -V 2>&1)"
+[ -z "$DISTRO_SSH" ] || [ "$(as_user 'ssh -V' 2>&1)" != "$("$DISTRO_SSH" -V 2>&1)" ] ||
+    fail "ssh is still the distribution's client: $(as_user 'ssh -V' 2>&1)"
 as_user 'ssh-keygen -q -t mldsa44-ed25519 -N "" -f plain_name_key && ssh-keygen -l -f plain_name_key.pub'
 ssh-pq-switch client off
 if [ -n "$DISTRO_SSH" ]; then

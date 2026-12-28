@@ -2,6 +2,11 @@
 %global pq_prefix /opt/openssh-pq
 %global pq_etc /etc/ssh-pq
 %global pq_commands scp sftp ssh ssh-add ssh-agent ssh-keygen ssh-keyscan
+# No link-time optimisation, as in debian/rules: with it, GCC 11 on amd64
+# (Ubuntu 22.04) built an sshd from OpenSSH 10.7p1 that fails every
+# mlkem768x25519-sha256 key exchange. The Red Hat builds passed with it; the
+# cause is not known well enough to rely on that.
+%global _lto_cflags %{nil}
 
 Name:           openssh-pq
 Version:        %{?pq_version}%{!?pq_version:0}
@@ -21,6 +26,7 @@ Source14:       sshd-pq.pam
 Source15:       sshd-pq.service
 Source16:       ssh-pq-switch-fallback.service
 Source17:       sshd-not-to-be-run.conf
+Source18:       handshake.sh
 
 BuildRequires:  gcc
 BuildRequires:  make
@@ -33,6 +39,8 @@ BuildRequires:  libselinux-devel
 BuildRequires:  krb5-devel
 BuildRequires:  audit-libs-devel
 BuildRequires:  systemd-rpm-macros
+# runuser, for the handshake check where the build itself runs as root.
+BuildRequires:  util-linux
 
 Requires:       pam
 # What ssh-pq-switch calls; a minimal container image lacks some of them.
@@ -94,13 +102,14 @@ first in PATH.
 %make_build
 
 %check
-# The build must have the algorithms this package exists for.
+# The build must have the algorithms this package exists for, and its sshd
+# and ssh must complete a handshake with each of them: a compiler can break
+# that and still hand over a build.
 ./ssh -Q kex | grep -Fx 'mlkem768x25519-sha256'
 ./ssh -Q kex | grep -Fx 'sntrup761x25519-sha512'
 ./ssh -Q key | grep -Fx 'ssh-mldsa44-ed25519'
-tmpdir=$(mktemp -d)
-./ssh-keygen -q -t mldsa44-ed25519 -N '' -f "$tmpdir/key"
-rm -rf "$tmpdir"
+./ssh -Q key | grep -Fx 'ssh-mldsa87-p384'
+sh %{SOURCE18} .
 sh -n %{SOURCE10}
 
 %install

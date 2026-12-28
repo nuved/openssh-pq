@@ -11,8 +11,8 @@ Its server,
 .BR sshd-pq (8),
 starts on TCP port 4422, follows the access rules of
 .I /etc/ssh/sshd_config
-and presents the machine's existing host keys together with a new hybrid
-ML-DSA-44 with Ed25519 one.
+and presents the machine's existing host keys together with two new hybrid
+ones: ML-DSA-44 with Ed25519, and ML-DSA-87 with ECDSA P-384.
 .B ssh-pq-switch
 changes which server answers on the usual ports, how strict sshd-pq is about
 algorithms, and which client tools a shell finds first.
@@ -58,7 +58,8 @@ fails to start five times in two minutes.
 makes sshd-pq refuse every key exchange that is not post-quantum
 (mlkem768x25519-sha256, sntrup761x25519-sha512).
 .B full
-also restricts host and user keys to ssh-mldsa44-ed25519 and the signature
+also restricts host and user keys to ssh-mldsa44-ed25519 and
+ssh-mldsa87-p384, and the signature
 on a certificate to that of an ML-DSA certificate authority, and is refused
 while the calling user has no such key in authorized_keys.
 .B off
