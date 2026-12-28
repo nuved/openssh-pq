@@ -28,8 +28,8 @@ sudo dnf install openssh-pq
 Any Ubuntu or Debian release this package serves, from the [releases page](https://github.com/nuved/openssh-pq/releases). Launchpad builds for Ubuntu only, so this is the way for Debian 12 and 13. Take the `.deb` for your release and architecture and check it against the signed `SHA256SUMS`:
 
 ```bash
-base=https://github.com/nuved/openssh-pq/releases/download/v10.7p1-6
-deb=openssh-pq_10.7p1-6.ubuntu24.04.1_amd64.deb    # or ubuntu22.04, ubuntu26.04, ubuntu26.10, deb12, deb13; amd64 or arm64
+base=https://github.com/nuved/openssh-pq/releases/download/v10.6p2-6
+deb=openssh-pq_10.6p2-6.ubuntu24.04.1_amd64.deb    # or ubuntu22.04, ubuntu26.04, ubuntu26.10, deb12, deb13; amd64 or arm64
 curl -fLO "$base/$deb" -O "$base/SHA256SUMS" -O "$base/SHA256SUMS.asc"
 gpg --keyserver keyserver.ubuntu.com --recv-keys 0ABD115F2E14E02A3C92AC956FC392034035C167
 gpg --verify SHA256SUMS.asc SHA256SUMS && sha256sum --ignore-missing -c SHA256SUMS
@@ -41,8 +41,8 @@ sudo apt install "./$deb"
 Rocky Linux and AlmaLinux 9 and 10 (RHEL 9 and 10 take the same packages; that hasn't been tried), from the same releases page. Take the `.rpm` for your release and architecture:
 
 ```bash
-base=https://github.com/nuved/openssh-pq/releases/download/v10.7p1-6
-rpm=openssh-pq-10.7p1-6.el9.x86_64.rpm    # or el10; x86_64 or aarch64
+base=https://github.com/nuved/openssh-pq/releases/download/v10.6p2-6
+rpm=openssh-pq-10.6p2-6.el9.x86_64.rpm    # or el10; x86_64 or aarch64
 curl -fLO "$base/$rpm" -O "$base/SHA256SUMS" -O "$base/SHA256SUMS.asc"
 gpg --keyserver keyserver.ubuntu.com --recv-keys 0ABD115F2E14E02A3C92AC956FC392034035C167
 gpg --verify SHA256SUMS.asc SHA256SUMS && sha256sum --ignore-missing -c SHA256SUMS
@@ -71,7 +71,7 @@ ssh -v -p 4422 <user>@<server> true 2>&1 | grep -E 'remote software version|kex:
 
 With a client from OpenSSH 10.0 on, that prints `OpenSSH_10.7` and `mlkem768x25519-sha256`. An OpenSSH 9.x client prints `sntrup761x25519-sha512`, which is post-quantum too.
 
-On a real server, 3 December 2026: a new Hetzner Cloud machine with Ubuntu 26.04 (amd64) took the one-command install, and `ssh-pq-switch status` reported `sshd-pq.service is active` beside the distribution's sshd. After `ssh-pq-switch on`, port 22 answered `SSH-2.0-OpenSSH_10.7` from outside where it had said `OpenSSH_10.2p1 Ubuntu`; the trial wasn't confirmed, and after its 300 seconds port 22 was the distribution's again with `sshd-pq` back on 4422.
+On a real server, 3 December 2026: a new Hetzner Cloud machine with Ubuntu 26.04 (amd64) took the one-command install, and `ssh-pq-switch status` reported `sshd-pq.service is active` beside the distribution's sshd. After `ssh-pq-switch on`, port 22 answered `SSH-2.0-OpenSSH_10.6` from outside where it had said `OpenSSH_10.2p1 Ubuntu`; the trial wasn't confirmed, and after its 300 seconds port 22 was the distribution's again with `sshd-pq` back on 4422.
 
 ## Who signs what
 
@@ -102,7 +102,7 @@ cmp openssh-pq_10.7p1.orig.tar.gz openssh-10.7p1.tar.gz && echo identical
 
 # 2. Its SHA-256 is the one in OpenSSH's release notes, which print it in base64.
 openssl dgst -sha256 -binary openssh-10.7p1.tar.gz | base64
-curl -fsSL https://www.openssh.com/txt/release-10.7p1 | grep -F 'SHA256 (openssh-10.7p1.tar.gz)'
+curl -fsSL https://www.openssh.com/txt/release-10.7 | grep -F 'SHA256 (openssh-10.7p1.tar.gz)'
 
 # 3. It carries a good signature from the OpenSSH release key (7168 B983 ... 7360 60BA).
 curl -fsSLO $openssh/portable/openssh-10.7p1.tar.gz.asc
@@ -133,6 +133,6 @@ cmp openssh-10.7p1.tar.gz upstream.tar.gz && echo identical
 grep -c '^Patch' openssh-pq.spec                           # prints 0
 ```
 
-Run on 4 December 2026 on a fresh Rocky Linux 9.9 VM (arm64) with 10.7p1-6 from COPR: identical, no `Patch` line, signatures OK. Checks 2 and 3 above then cover that tarball too. COPR keeps the log of each build on [its builds page](https://copr.fedorainfracloud.org/coprs/nuved/openssh-pq/builds/). The source RPM on the releases page carries the same tarball.
+Run on 4 December 2026 on a fresh Rocky Linux 9.9 VM (arm64) with 10.6p2-6 from COPR: identical, no `Patch` line, signatures OK. Checks 2 and 3 above then cover that tarball too. COPR keeps the log of each build on [its builds page](https://copr.fedorainfracloud.org/coprs/nuved/openssh-pq/builds/). The source RPM on the releases page carries the same tarball.
 
 What these checks don't prove is that the binaries are exactly what that source compiles to. For the PPA and the COPR repository you rely on Launchpad's and Fedora's builders, which take the signed source and publish their build logs. The files on the releases page are built by GitHub Actions, in the run each release's notes name. Nobody has yet rebuilt the packages independently and compared them bit for bit.

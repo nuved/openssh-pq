@@ -40,14 +40,24 @@ MAINTAINER=$(sed -n 's/^Maintainer: //p' debian/control)
 mv debian/changelog.new debian/changelog
 
 # The version as written in documentation, descriptions, messages and tests:
-# the full form (10.7p1) everywhere, the short form (10.7) when it changes.
+# the full form everywhere, the short form (two numbers) when it changes.
+# Left as they are, because they name something that already happened:
+#   - a package version with its revision (the old version followed by "-6"):
+#     deploy/install.sh and docs/install.md name the newest published
+#     release, and that one stays the newest until the new one is out
+#     (docs/develop.md, "When OpenSSH publishes a new release");
+#   - a line with a date in it ("on 4 December 2026"): what was measured that
+#     day was measured with the old version;
+#   - docs/img/test-run.svg, drawn from the log of a real run.
 OLD_SHORT=${OLD%p*}
 NEW_SHORT=${NEW%p*}
 # The perl program reads the versions from its environment.
 # shellcheck disable=SC2016
-git ls-files -z -- . ':!debian/changelog' ':!upstream.sha256' ':!VERSION' ':!debian/upstream' |
+git ls-files -z -- . ':!debian/changelog' ':!upstream.sha256' ':!VERSION' ':!debian/upstream' \
+    ':!docs/img/test-run.svg' ':!scripts/bump-upstream.sh' |
     OLD=$OLD NEW=$NEW OLD_SHORT=$OLD_SHORT NEW_SHORT=$NEW_SHORT xargs -0 perl -pi -e '
-        s/(?<![0-9.])\Q$ENV{OLD}\E(?![0-9])/$ENV{NEW}/g;
+        next if /\b\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December) \d{4}\b/;
+        s/(?<![0-9.])\Q$ENV{OLD}\E(?![0-9]|-[0-9])/$ENV{NEW}/g;
         s/(?<![0-9.])\Q$ENV{OLD_SHORT}\E(?![0-9p]|\.[0-9])/$ENV{NEW_SHORT}/g if $ENV{OLD_SHORT} ne $ENV{NEW_SHORT};
     '
 

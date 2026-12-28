@@ -22,10 +22,10 @@
     <text x="18" y="283" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   existing Ed25519 key                                       refused</text>
     <text x="18" y="310" fill="#79c0ff" font-weight="bold">== Side by side</text>
     <text x="18" y="328" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   port 22    SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20</text>
-    <text x="18" y="346" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   port 4422  SSH-2.0-OpenSSH_10.7</text>
+    <text x="18" y="346" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   port 4422  SSH-2.0-OpenSSH_10.6</text>
     <text x="18" y="373" fill="#79c0ff" font-weight="bold">== on: sshd-pq takes port 22, sessions survive</text>
     <text x="18" y="391" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   state: trial</text>
-    <text x="18" y="409" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   port 22    SSH-2.0-OpenSSH_10.7</text>
+    <text x="18" y="409" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   port 22    SSH-2.0-OpenSSH_10.6</text>
     <text x="18" y="427" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   confirm refused from a session of the old sshd</text>
     <text x="18" y="454" fill="#79c0ff" font-weight="bold">== Not confirmed: it goes back by itself</text>
     <text x="18" y="472" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   port 22    SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20</text>
@@ -33,7 +33,7 @@
     <text x="18" y="517" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   state: switched</text>
     <text x="18" y="544" fill="#79c0ff" font-weight="bold">== The confirmed switch survives a reboot</text>
     <text x="18" y="562" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   /etc/ssh is byte for byte as at the start (while sshd-pq serves port 22, 12 files)</text>
-    <text x="18" y="589" fill="#79c0ff" font-weight="bold">== A configuration that 10.7 rejects: systemd hands port 22 back</text>
+    <text x="18" y="589" fill="#79c0ff" font-weight="bold">== A configuration that 10.6 rejects: systemd hands port 22 back</text>
     <text x="18" y="607" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   port 22    SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.20</text>
     <text x="18" y="634" fill="#79c0ff" font-weight="bold">== off: the distribution's sshd is back</text>
     <text x="18" y="652" fill="#c9d1d9"><tspan fill="#3fb950" font-weight="bold">ok</tspan>   /etc/ssh is byte for byte as at the start (after trial, rollbacks, confirm, reboots, fallback and off, 12 files)</text>

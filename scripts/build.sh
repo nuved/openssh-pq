@@ -16,7 +16,7 @@ Usage: scripts/build.sh [--source] [series]
             such as tools/ppa/gpg-keychain.
 
 PPA_REV (default 1) is the upload counter at the end of the version:
-10.7p1-1~ubuntu24.04.<PPA_REV>, 10.7p1-1~deb13.<PPA_REV>
+10.6p2-1~ubuntu24.04.<PPA_REV>, 10.6p2-1~deb13.<PPA_REV>
 
 SNAPSHOT=master (or a 40-character commit) builds that commit of OpenSSH's
 development tree, not the release: scripts/fetch-snapshot.sh. The package
